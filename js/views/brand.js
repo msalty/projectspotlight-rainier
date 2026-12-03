@@ -3,9 +3,9 @@
 // if they add another (e.g. a second business). Stored as "clients" records for sync.
 import { $, $$, esc, chrome, sheet, confirmSheet, toast, pickFile, debounce } from '../ui.js';
 import { icon } from '../icons.js';
-import { state, loadAll, saveClient, deleteClient, saveProject, brandLabel } from '../store.js';
+import { state, loadAll, saveClient, deleteClient, saveProject, brandLabel, rainierClient } from '../store.js';
 import { render } from '../render.js';
-import { TRADES, tradeById, BADGES, FONT_STYLES, THEMES, ELEMENT_SIZES, themeFor, newClient, newProject } from '../presets.js';
+import { TRADES, tradeById, BADGES, FONT_STYLES, THEMES, ELEMENT_SIZES, themeFor, newClient, newProject, RAINIER_BRAND, RAINIER_PILLARS } from '../presets.js';
 import { prepareImage, imageFor } from '../images.js';
 import { db } from '../db.js';
 import { mountSyncButton } from './syncbutton.js';
@@ -51,7 +51,7 @@ export async function brandView(root, id, query, opts = {}) {
   await loadAll();
   let c = state.clients.find((x) => x.id === id);
   let persisted = !!c;
-  if (!c) c = newClient();
+  if (!c) c = state.clients.length ? newClient() : await rainierClient();
   c.logoSize ||= 'm';
   c.qrSize ||= 'm';
   const params = new URLSearchParams(query || '');
@@ -66,7 +66,7 @@ export async function brandView(root, id, query, opts = {}) {
   if (opts.tab) mountSyncButton();
 
   const sample = state.projects.filter((p) => p.clientId === c.id).sort((a, b) => b.updated - a.updated)[0];
-  const previewProject = sample ? structuredClone(sample) : newProject({ ...demoFor(c.trade), template: 'split' });
+  const previewProject = sample ? structuredClone(sample) : newProject({ ...demoFor(c.trade), template: 'rs-split', subtitle: 'Lancaster, PA', signoff: 'Powered up and ready to go!' });
   previewProject.logoSize = ''; previewProject.qrSize = '';
   const previewShow = () => { previewProject.show = { logo: true, badges: true, contact: true, qr: !!(c.website || c.bookingUrl) }; };
   previewShow();
@@ -77,7 +77,7 @@ export async function brandView(root, id, query, opts = {}) {
     <section class="stage">
       <div class="canvas-box" id="canvasBox"><canvas id="canvas" aria-label="Brand preview"></canvas></div>
       <div class="mini-seg center" id="previewTpl">
-        ${[['split', 'Before & After'], ['spotlight', 'Spotlight'], ['offer', 'Offer']].map(([k, l]) => `<button data-pt="${k}" class="${previewProject.template === k ? 'on' : ''}">${l}</button>`).join('')}
+        ${[['rs-split', 'Before & After'], ['rs-hazard', 'Hazard'], ['rs-project', 'Spotlight']].map(([k, l]) => `<button data-pt="${k}" class="${previewProject.template === k ? 'on' : ''}">${l}</button>`).join('')}
       </div>
     </section>
     <div class="editor-panel">
@@ -136,6 +136,16 @@ export async function brandView(root, id, query, opts = {}) {
           ${Object.entries(FONT_STYLES).map(([k, f]) => `<button class="font-card ${c.font === k ? 'on' : ''}" data-font="${k}"><b style="font-family:'${f.family}';font-weight:${f.weight}" data-font-sample="${k}">${esc(fontSample(f, c.trade))}</b><small>${f.label}</small></button>`).join('')}
         </div>
 
+        <h3 class="pane-h">Rainier-style footer &amp; header</h3>
+        <p class="muted small">Used by the Hazard Spotlight, Project Spotlight, Before &amp; After and Review layouts.</p>
+        <div class="two">
+          ${[0, 1, 2, 3].map((i) => `<label class="field"><span>Promise ${i + 1}</span><input data-pillar="${i}" autocomplete="off" placeholder="${esc(RAINIER_PILLARS[i])}" value="${esc((c.pillars || [])[i] || '')}"></label>`).join('')}
+        </div>
+        <label class="field"><span>Script slogan <small>bottom-right, handwritten style</small></span>
+          <input data-rs="slogan" autocomplete="off" placeholder="${esc(RAINIER_BRAND.slogan)}" value="${esc(c.slogan ?? RAINIER_BRAND.slogan)}"></label>
+        <label class="field"><span>Corner tag <small>yellow tag on project posts; leave empty to hide</small></span>
+          <input data-rs="cornerTag" autocomplete="off" placeholder="${esc(RAINIER_BRAND.cornerTag)}" value="${esc(c.cornerTag ?? RAINIER_BRAND.cornerTag)}"></label>
+
         <h3 class="pane-h">Trust badges</h3>
         <div class="chip-row wrap" id="badgeChips"></div>
         <div class="row gap"><input id="customBadge" placeholder="Add your own badge…" enterkeyhint="done"><button class="btn tonal sm" id="addBadge">${icon('plus')}Add</button></div>
@@ -183,6 +193,14 @@ export async function brandView(root, id, query, opts = {}) {
     if (el.dataset.k === 'website' || el.dataset.k === 'bookingUrl') previewShow();
     changed();
   }));
+
+  $$('[data-pillar]', root).forEach((el) => el.addEventListener('input', () => {
+    const list = [0, 1, 2, 3].map((i) => (c.pillars || [])[i] || '');
+    list[+el.dataset.pillar] = el.value.trim();
+    c.pillars = list.some(Boolean) ? list.map((x, i) => x || RAINIER_PILLARS[i]) : [];
+    changed();
+  }));
+  $$('[data-rs]', root).forEach((el) => el.addEventListener('input', () => { c[el.dataset.rs] = el.value.trim(); changed(); }));
 
   // Trade drives suggestions only — never colors.
   $('#fTrade', root).onchange = (e) => {

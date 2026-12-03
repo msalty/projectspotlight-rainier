@@ -89,3 +89,20 @@ export function pickFile({ accept = 'image/*', capture = false, multiple = false
     input.click();
   });
 }
+
+// Full-screen "working" card for longer jobs (AI analysis). Returns { set(text), close() }.
+export function busy(text) {
+  const el = document.createElement('div');
+  el.className = 'busy-backdrop';
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.innerHTML = `<div class="busy-card">${icon('loader-circle', 'spin')}<b></b><small>This can take up to a minute.</small></div>`;
+  const label = el.querySelector('b');
+  label.textContent = text;
+  document.body.append(el);
+  requestAnimationFrame(() => el.classList.add('open'));
+  return {
+    set: (t) => { label.textContent = t; },
+    close: () => { el.classList.remove('open'); setTimeout(() => el.remove(), 200); },
+  };
+}

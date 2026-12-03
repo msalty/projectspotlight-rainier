@@ -92,7 +92,7 @@ export const SIZES = {
   landscape: { label: 'Landscape', hint: '1.91:1 · FB/Google', w: 1200, h: 628 },
 };
 
-export const HEADLINE_TAGS = ['Project Spotlight', 'Just Completed', 'Before & After', 'Transformation', 'Recent Work', 'Job Done Right'];
+export const HEADLINE_TAGS = ['Hazard Spotlight', 'Project Spotlight', 'Customer Review', 'Just Completed', 'Before & After', 'Transformation', 'Recent Work', 'Job Done Right'];
 
 // Size choices for the logo and QR code on the graphics.
 export const ELEMENT_SIZES = {
@@ -104,6 +104,7 @@ export const ELEMENT_SIZES = {
 
 // Color themes — independent of trade. `primary` is the background, `accent` the highlight.
 export const THEMES = [
+  { id: 'rainier', name: 'Rainier Blue & Yellow', primary: '#0b3d91', accent: '#ffcc00' },
   { id: 'navy-gold', name: 'Navy & Gold', primary: '#102a43', accent: '#f4c430' },
   { id: 'charcoal-yellow', name: 'Charcoal & Yellow', primary: '#111827', accent: '#facc15' },
   { id: 'ocean', name: 'Ocean Blue', primary: '#0b3a67', accent: '#38bdf8' },
@@ -120,6 +121,24 @@ export const THEMES = [
   { id: 'white-red', name: 'Clean White & Red', primary: '#ffffff', accent: '#dc2626' },
   { id: 'white-blue', name: 'Clean White & Blue', primary: '#ffffff', accent: '#1d4ed8' },
 ];
+// Rainier Electric house style: the brand this edition of the app is built for.
+export const RAINIER_PILLARS = ['Residential & Commercial', 'Safe & Code Compliant', 'Reliable Service', 'Powering What Matters'];
+export const RAINIER_BRAND = {
+  name: 'Rainier Electric',
+  trade: 'electrical',
+  phone: '(717) 779-8918',
+  website: 'www.rainierelectricpa.com',
+  primary: '#0b3d91',
+  accent: '#ffcc00',
+  font: 'anton',
+  logoChip: false,
+  badges: ['Licensed & Insured', 'Free Estimates'],
+  hashtags: '#rainierelectric #electrician #electrical #electricalcontractor #pennsylvania',
+  slogan: 'Powering What Matters',
+  cornerTag: 'Quality Work Brighter Tomorrows',
+  pillars: RAINIER_PILLARS,
+};
+
 export const themeFor = (c) => THEMES.find((t) => t.primary.toLowerCase() === String(c.primary).toLowerCase() && t.accent.toLowerCase() === String(c.accent).toLowerCase()) || null;
 
 
@@ -146,6 +165,9 @@ export function newClient(overrides = {}) {
     logoChip: true,
     badges: trade.badges.slice(0, 2),
     hashtags: trade.hashtags,
+    slogan: '',          // script line in the Rainier-style footer
+    cornerTag: '',       // yellow corner tag on Rainier-style project posts
+    pillars: [],         // up to 4 short promises in the Rainier-style footer
     updated: Date.now(),
     ...overrides,
   };
@@ -160,14 +182,22 @@ export function newProject(overrides = {}) {
     category: '',
     location: '',
     headline: 'Project Spotlight',
-    template: 'split',
+    subtitle: '',        // second headline line, printed in the accent color
+    kicker: '',          // small spaced line under the header title (e.g. "See it. Know it. Stay safe.")
+    signoff: '',         // short script line (e.g. "Looking forward to the trim out!")
+    kind: '',            // what the AI decided the photos show: hazard, before_after, project, in_progress, review
+    marks: {},           // photo slot -> { label, caption } — hazard tags and captions under photos
+    risks: [],           // hazard posts: bullet list of risks
+    solutions: [],       // hazard posts: bullet list of fixes
+    callout: '',         // hazard posts: call-to-action box
+    template: 'rs-split',
     size: 'square',
     font: '',            // '' = use the client's font
     photos: { before: null, after: null },
     extras: [],          // more job photos: [{ key, id, caption }] — carousel slides and video cuts
     adjust: {},          // slot -> { fx, fy, zoom }
     show: { logo: true, badges: true, contact: true, qr: false },
-    review: { text: '', name: '' },
+    review: { text: '', name: '', stars: 5, source: '' },
     offer: { headline: '', details: '', cta: 'Call today' },
     logoSize: '',        // '' = use the brand's default size
     qrSize: '',

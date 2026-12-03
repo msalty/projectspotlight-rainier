@@ -1,12 +1,14 @@
-import { $, esc, chrome, toast, confirmSheet, pickFile } from '../ui.js';
+import { $, $$, esc, chrome, toast, confirmSheet, pickFile, sheet } from '../ui.js';
 import { icon } from '../icons.js';
 import { db } from '../db.js';
 import { state, loadAll } from '../store.js';
 import { blobToDataURL, dataURLToBlob } from '../images.js';
 import { VERSION, installPrompt } from '../pwa.js';
-import { getConfig, isConnected, connect, disconnect, syncNow, syncEvents, syncStatus, scheduleSync } from '../sync.js';
+import { getConfig, isConnected, connect, disconnect, syncNow, syncEvents, syncStatus, scheduleSync, serverCall } from '../sync.js';
+import { aiStatus, forgetAiStatus, startChatgptSignIn, finishChatgptSignIn, hasPendingSignIn } from '../ai.js';
 
-const GUIDE = 'https://github.com/msalty/projectspotlight/blob/main/google/README.md';
+const GUIDE = 'https://github.com/msalty/projectspotlight-rainier/blob/main/google/README.md';
+const PROVIDER_LABEL = { chatgpt: 'your ChatGPT plan', openai: 'an OpenAI API key', claude: 'a Claude API key' };
 function ago(t) {
   if (!t) return 'never';
   const s = Math.round((Date.now() - t) / 1000);
@@ -26,6 +28,12 @@ export async function settingsView(root) {
   const cfg = await getConfig();
   const connected = isConnected(cfg);
   root.innerHTML = `
+    <section class="card setting" id="aiCard">
+      <div class="setting-head">${icon('wand-sparkles')}<div><h3>AI</h3>
+        <p class="muted">AI looks at your photos and builds each post: the layout, headline, hazard tags, risks, fixes and caption. It never edits your photos.</p></div></div>
+      <div id="aiBody">${connected ? '<p class="muted small">Checking…</p>' : '<p class="muted small">AI runs through your Google script, so first connect <b>Google Sync</b> below.</p>'}</div>
+    </section>
+
     <section class="card setting" id="syncCard">
       <div class="setting-head">${icon(connected ? 'cloud' : 'cloud-off')}<div><h3>Google Sync</h3>
         <p class="muted">${connected
@@ -50,7 +58,7 @@ export async function settingsView(root) {
 
     ${standalone ? '' : `
     <section class="card setting">
-      <div class="setting-head">${icon('smartphone')}<div><h3>Install the app</h3><p class="muted">Add Project Spotlight to your home screen for a full-screen, app-like experience that works offline.</p></div></div>
+      <div class="setting-head">${icon('smartphone')}<div><h3>Install the app</h3><p class="muted">Add Rainier Spotlight to your home screen for a full-screen, app-like experience that works offline.</p></div></div>
       ${installPrompt() ? `<button class="btn primary" id="installBtn">${icon('download')}Install app</button>`
         : isIOS ? `<ol class="howto"><li>Tap the <b>Share</b> button in Safari</li><li>Choose <b>Add to Home Screen</b></li><li>Tap <b>Add</b></li></ol>`
         : `<p class="muted small">Use your browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>`}
@@ -70,7 +78,88 @@ export async function settingsView(root) {
       </div>
     </section>
 
-    <p class="muted small center pad">Project Spotlight v${VERSION}</p>`;
+    <p class="muted small center pad">Rainier Spotlight v${VERSION}</p>`;
+
+  // ---- AI
+  if (connected) paintAi().catch((e) => { $('#aiBody', root).innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
+
+  async function paintAi() {
+    const body = $('#aiBody', root);
+    if (!body) return;
+    const st = await aiStatus({ fresh: true });
+    const c = st.chatgpt || {};
+    const pending = await hasPendingSignIn();
+    const using = st.provider ? `<p class="ai-using">${icon('check')}<span>AI is on, using <b>${esc(PROVIDER_LABEL[st.provider])}</b>${st.model ? ` · ${esc(st.model)}` : ''}.</span></p>` : '';
+    body.innerHTML = `
+      ${using}
+      <div class="siwc">
+        <h4>Use your ChatGPT plan</h4>
+        ${c.connected && c.plan ? `
+          <p class="muted small">Signed in as <b>${esc(c.email || 'your ChatGPT account')}</b>. AI requests use the usage included in your ChatGPT plan; nothing is billed by this app.</p>
+          <label class="field"><span>Model</span><select id="aiModel"><option>Loading…</option></select></label>
+          <div class="row gap wrap">
+            <a class="btn tonal" href="${esc(st.usageUrl)}" target="_blank" rel="noopener">${icon('external-link')}Manage usage</a>
+            <button class="btn text" id="siwcOut">${icon('log-out')}Sign out</button>
+          </div>` : `
+          <p class="muted small">Complete AI requests with the usage included in your ChatGPT Plus or Pro plan. You sign in once; the sign-in is kept in your Google script (not on this phone) and works on all your devices.</p>
+          ${c.connected && !c.plan ? `<p class="field-warn">You signed in, but ChatGPT plan use wasn’t allowed. Continue again and allow it.</p>` : ''}
+          <button class="btn siwc-btn" id="siwcGo">${icon('sparkles')}Continue with ChatGPT</button>
+          <div class="siwc-paste" id="siwcPaste" ${pending ? '' : 'hidden'}>
+            <ol class="howto">
+              <li>Sign in and approve in the page that opened.</li>
+              <li>You’ll land on a page that <b>won’t load</b> — its address starts with <code>http://127.0.0.1:1455</code>. That’s expected.</li>
+              <li>Copy that whole address from the address bar and paste it here.</li>
+            </ol>
+            <p class="muted small">This is a one-time step, and easiest on a computer. Once connected, every phone using your Google script has AI.</p>
+            <label class="field"><span>Address from the browser</span><input id="siwcUrl" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:1455/auth/callback?code=…"></label>
+            <button class="btn primary" id="siwcFinish">${icon('check')}Finish sign-in</button>
+          </div>`}
+      </div>
+      ${st.provider ? '' : `<p class="muted small">No ChatGPT plan? An OpenAI or Claude API key in your Google script works too — see the <a href="${GUIDE}" target="_blank" rel="noopener">setup guide</a>.</p>`}`;
+
+    $('#siwcGo', root)?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      // Open the window during the tap so pop-up blockers allow it, then point it at the sign-in page.
+      const win = window.open('about:blank', '_blank');
+      if (win) win.opener = null;
+      try {
+        const url = await startChatgptSignIn();
+        if (win) win.location.href = url; else location.href = url;
+        $('#siwcPaste', root).hidden = false;
+      } catch (err) { win?.close(); toast(err.message); } finally { btn.disabled = false; }
+    });
+    $('#siwcFinish', root)?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await finishChatgptSignIn($('#siwcUrl', root).value);
+        if (res.plan && !await db.getMeta('siwc-welcomed')) {
+          await db.setMeta('siwc-welcomed', true);
+          await sheet({ title: 'You’re using your ChatGPT plan', body: 'AI requests in this app now use the usage included in your ChatGPT plan. You can review usage and set limits for this app in ChatGPT settings.', actions: [{ label: 'Got it', primary: true, icon: 'check', value: true }] });
+        } else toast(res.plan ? 'Connected to ChatGPT' : 'Signed in, but ChatGPT plan use wasn’t allowed.');
+        paintAi();
+      } catch (err) { toast(err.message); btn.disabled = false; }
+    });
+    $('#siwcOut', root)?.addEventListener('click', async () => {
+      if (!await confirmSheet('Sign out of ChatGPT?', 'AI will stop using your ChatGPT plan on all your devices until you sign in again.', 'Sign out', false)) return;
+      try {
+        const res = await serverCall('chatgptSignOut', {});
+        forgetAiStatus();
+        toast(res.revoked ? 'Signed out of ChatGPT' : 'Signed out here. If ChatGPT still lists this app, disconnect it in ChatGPT settings.');
+        paintAi();
+      } catch (err) { toast(err.message); }
+    });
+    const sel = $('#aiModel', root);
+    if (sel) {
+      serverCall('aiModels', { provider: 'chatgpt' }).then((m) => {
+        sel.innerHTML = m.models.map((x) => `<option value="${esc(x.id)}" ${x.id === m.selected ? 'selected' : ''}>${esc(x.name)}</option>`).join('') || `<option>${esc(m.selected)}</option>`;
+      }).catch((err) => { sel.innerHTML = `<option>${esc(err.message)}</option>`; });
+      sel.onchange = async () => {
+        try { await serverCall('aiSetModel', { provider: 'chatgpt', model: sel.value }); forgetAiStatus(); toast('Model saved'); } catch (err) { toast(err.message); }
+      };
+    }
+  }
 
   // ---- Google Sync
   const line = $('#syncLine', root);

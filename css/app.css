@@ -6,6 +6,9 @@
 @font-face { font-family: 'Archivo Black'; font-weight: 400; font-display: swap; src: url(../fonts/archivo-black.woff2) format('woff2'); }
 @font-face { font-family: 'Bebas Neue'; font-weight: 400; font-display: swap; src: url(../fonts/bebas-neue.woff2) format('woff2'); }
 @font-face { font-family: 'Oswald'; font-weight: 700; font-display: swap; src: url(../fonts/oswald-700.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 800; font-style: italic; font-display: swap; src: url(../fonts/barlow-condensed-800i.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-style: italic; font-display: swap; src: url(../fonts/barlow-condensed-600i.woff2) format('woff2'); }
+@font-face { font-family: 'Kaushan Script'; font-weight: 400; font-display: swap; src: url(../fonts/kaushan-script.woff2) format('woff2'); }
 
 /* ---------------------------------------------------------------- tokens */
 :root {
@@ -500,3 +503,31 @@ body:not(.has-tabs) #toast { bottom: calc(var(--safe-b) + 86px); }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------------------------------------------------------------- AI: busy overlay, plan badge, ChatGPT sign-in, hazard tags */
+button.fab { border: 0; font: inherit; font-weight: 800; cursor: pointer; }
+.busy-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: rgba(5, 10, 20, 0); transition: background .2s; }
+.busy-backdrop.open { background: rgba(5, 10, 20, .55); }
+.busy-card { display: grid; justify-items: center; gap: 8px; min-width: 240px; max-width: 320px; padding: 24px 28px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); text-align: center; transform: scale(.96); opacity: 0; transition: transform .2s, opacity .2s; }
+.busy-backdrop.open .busy-card { transform: none; opacity: 1; }
+.busy-card .i { width: 36px; height: 36px; color: var(--brand); }
+.busy-card small { color: var(--muted); }
+.ai-plan { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); }
+.ai-plan .i { width: 16px; height: 16px; color: var(--brand); }
+.ai-plan a { margin-left: auto; font-weight: 700; color: var(--ink); text-decoration: underline; }
+.ai-card .muted.small { margin: 0; }
+.ai-card .muted.small a { text-decoration: underline; font-weight: 700; color: var(--ink); }
+.ai-using { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #16a34a 12%, var(--surface)); }
+.ai-using .i { color: #16a34a; margin-top: 2px; }
+.siwc { display: grid; gap: 10px; margin-bottom: 8px; }
+.siwc h4 { margin: 0; font-size: 15px; }
+.siwc .muted.small, .siwc .field-warn { margin: 0; }
+.btn.siwc-btn { background: #0d0d0d; color: #fff; justify-content: center; }
+@media (prefers-color-scheme: dark) { .btn.siwc-btn { background: #fff; color: #0d0d0d; } }
+.siwc-paste { display: grid; gap: 10px; padding: 12px; border-radius: 14px; background: var(--surface-2); }
+.siwc-paste .howto { margin: 0; }
+.siwc-paste code { font-size: 12px; overflow-wrap: anywhere; }
+.mark-list { display: grid; gap: 10px; margin-bottom: 16px; }
+.mark-row { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: start; }
+.mark-row img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; background: var(--surface-2); }
+.mark-fields { display: grid; gap: 6px; }

@@ -4,18 +4,19 @@
 // app's directory and we only ever read from, or delete, our own caches.
 const SCOPE = new URL('./', self.location);
 const CACHE_NS = 'project-spotlight:' + SCOPE.pathname + '|'; // trailing "|" stops "/" matching "/app/"
-const CACHE = CACHE_NS + 'v12';
+const CACHE = CACHE_NS + 'v13';
 const LEGACY = /^project-spotlight-v\d+$/; // un-namespaced names used up to v11
 const ours = (k) => k !== CACHE && (k.startsWith(CACHE_NS) || LEGACY.test(k));
 const match = (req, opts) => caches.open(CACHE).then((c) => c.match(req, opts));
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/ui.js', './js/pwa.js', './js/db.js', './js/store.js', './js/images.js', './js/migrate.js',
-  './js/render.js', './js/presets.js', './js/icons.js', './js/icons-data.js', './js/caption.js', './js/sync.js', './js/location.js', './js/video.js',
+  './js/render.js', './js/presets.js', './js/icons.js', './js/icons-data.js', './js/caption.js', './js/sync.js', './js/location.js', './js/video.js', './js/ai.js', './js/newpost.js',
   './js/views/home.js', './js/views/editor.js', './js/views/brand.js', './js/views/settings.js', './js/views/syncbutton.js',
   './vendor/qrcode.mjs', './vendor/exifr-lite.mjs', './vendor/mp4-muxer.mjs',
   './fonts/anton.woff2', './fonts/archivo-black.woff2', './fonts/bebas-neue.woff2', './fonts/oswald-700.woff2',
   './fonts/inter-400.woff2', './fonts/inter-600.woff2', './fonts/inter-800.woff2',
+  './fonts/barlow-condensed-800i.woff2', './fonts/barlow-condensed-600i.woff2', './fonts/kaushan-script.woff2', './icons/rainier-logo.jpg',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

@@ -2,6 +2,7 @@ import { $, $$, esc, chrome, sheet, confirmSheet, toast } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, loadAll, clientFor, thumbFor, saveProject, deleteProject, brandLabel } from '../store.js';
 import { mountSyncButton } from './syncbutton.js';
+import { newPostFlow } from '../newpost.js';
 
 let filter = 'all';
 
@@ -16,16 +17,16 @@ export async function homeView(root) {
 
   const welcome = !state.projects.length ? `
     <section class="welcome">
-      <p class="eyebrow">Contractor marketing, simplified</p>
-      <h2>Turn finished jobs into scroll-stopping posts.</h2>
+      <p class="eyebrow">Rainier Electric · Spotlight</p>
+      <h2>Snap it. AI builds the post.</h2>
       <ol class="steps">
-        <li><span>1</span><div><b>Set up your brand</b><small>Logo, colors, phone and trust badges — just once.</small></div></li>
-        <li><span>2</span><div><b>Snap before &amp; after</b><small>Straight from your phone's camera or library.</small></div></li>
-        <li><span>3</span><div><b>Share</b><small>Pick a template and post to Instagram, Facebook or Google.</small></div></li>
+        <li><span>1</span><div><b>Snap the job</b><small>A hazard you found, a before &amp; after, a finished job, or a screenshot of a review.</small></div></li>
+        <li><span>2</span><div><b>AI decides everything</b><small>What the photos show, the layout, the headline, hazard tags, risks and fixes, and the caption.</small></div></li>
+        <li><span>3</span><div><b>Share</b><small>Post the branded graphic to Facebook, Instagram or Google. Your photos are never altered.</small></div></li>
       </ol>
       <div class="welcome-actions">
-        <a class="btn primary" href="#/new">${icon('plus')}New project</a>
-        <a class="btn tonal" href="#/brand">${icon('palette')}Set up your brand</a>
+        <button class="btn primary" data-newpost>${icon('camera')}New post</button>
+        <a class="btn tonal" href="#/settings">${icon('wand-sparkles')}Connect AI</a>
       </div>
     </section>` : '';
 
@@ -51,7 +52,9 @@ export async function homeView(root) {
       }).join('')}
     </div>
     ${state.projects.length && !projects.length ? `<p class="muted center pad">No projects for this brand yet.</p>` : ''}
-    <a class="fab" href="#/new">${icon('plus')}<span>New project</span></a>`;
+    <button class="fab" data-newpost>${icon('camera')}<span>New post</span></button>`;
+
+  $$('[data-newpost]', root).forEach((b) => b.onclick = () => newPostFlow().catch((e) => toast(e.message)));
 
   $$('[data-filter]', root).forEach((b) => b.onclick = () => { filter = b.dataset.filter; homeView(root); });
 

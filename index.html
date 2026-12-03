@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Spotlight">
-  <title>Project Spotlight</title>
+  <meta name="apple-mobile-web-app-title" content="Rainier">
+  <title>Rainier Spotlight</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -30,13 +30,13 @@
     </nav>
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
-  <noscript><p style="padding:24px">Project Spotlight needs JavaScript enabled.</p></noscript>
+  <noscript><p style="padding:24px">Rainier Spotlight needs JavaScript enabled.</p></noscript>
   <script>
     // Show a readable message instead of a blank screen if the app fails to start.
     window.addEventListener('error', function (e) {
       if (document.documentElement.classList.contains('ready')) return;
       var v = document.getElementById('view');
-      if (v) v.innerHTML = '<div class="boot"><p><b>Project Spotlight could not start.</b><br>' + (e.message || 'Unknown error') + '</p><p>Try reloading. This app needs a current version of Safari, Chrome, Edge or Firefox.</p></div>';
+      if (v) v.innerHTML = '<div class="boot"><p><b>Rainier Spotlight could not start.</b><br>' + (e.message || 'Unknown error') + '</p><p>Try reloading. This app needs a current version of Safari, Chrome, Edge or Firefox.</p></div>';
     });
   </script>
   <script type="module" src="./js/app.js"></script>
