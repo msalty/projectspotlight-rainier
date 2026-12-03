@@ -5,7 +5,7 @@ import { state, loadAll } from '../store.js';
 import { blobToDataURL, dataURLToBlob } from '../images.js';
 import { VERSION, installPrompt } from '../pwa.js';
 import { getConfig, isConnected, connect, disconnect, syncNow, syncEvents, syncStatus, scheduleSync, serverCall } from '../sync.js';
-import { aiStatus, forgetAiStatus, startChatgptSignIn, finishChatgptSignIn, hasPendingSignIn } from '../ai.js';
+import { aiStatus, forgetAiStatus, startChatgptSignIn, finishChatgptSignIn, hasPendingSignIn, scriptSource } from '../ai.js';
 
 const GUIDE = 'https://github.com/msalty/projectspotlight-rainier/blob/main/google/README.md';
 const PROVIDER_LABEL = { chatgpt: 'your ChatGPT plan', openai: 'an OpenAI API key', claude: 'a Claude API key' };
@@ -87,6 +87,7 @@ export async function settingsView(root) {
     const body = $('#aiBody', root);
     if (!body) return;
     const st = await aiStatus({ fresh: true });
+    if (st.off === 'outdated') { paintOutdated(body); return; }
     const c = st.chatgpt || {};
     const pending = await hasPendingSignIn();
     const using = st.provider ? `<p class="ai-using">${icon('check')}<span>AI is on, using <b>${esc(PROVIDER_LABEL[st.provider])}</b>${st.model ? ` · ${esc(st.model)}` : ''}.</span></p>` : '';
@@ -159,6 +160,29 @@ export async function settingsView(root) {
         try { await serverCall('aiSetModel', { provider: 'chatgpt', model: sel.value }); forgetAiStatus(); toast('Model saved'); } catch (err) { toast(err.message); }
       };
     }
+  }
+
+  // The connected Google script predates AI: walk through updating it (same URL, nothing to reconnect).
+  function paintOutdated(body) {
+    body.innerHTML = `
+      <p class="field-warn">Your Google script needs a one-time update before AI and ChatGPT sign-in can be used.</p>
+      <ol class="howto">
+        <li>Tap <b>Copy new script code</b> below.</li>
+        <li>Open your Google Sheet → <b>Extensions → Apps Script</b>. Select everything in <code>Code.gs</code>, paste over it, and click <b>Save</b>.</li>
+        <li>In the function drop-down pick <b>setup</b> and click <b>Run</b>. Allow the new permissions it asks for.</li>
+        <li><b>Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy.</b> The URL stays the same.</li>
+        <li>Come back here and tap <b>Check again</b>.</li>
+      </ol>
+      <p class="muted small">Easiest on a computer. Your projects, photos and secret key are kept.</p>
+      <div class="row gap wrap">
+        <button class="btn primary" id="copyGs">${icon('copy')}Copy new script code</button>
+        <button class="btn tonal" id="aiRecheck">${icon('refresh-cw')}Check again</button>
+      </div>`;
+    $('#copyGs', root).onclick = async () => {
+      try { await navigator.clipboard.writeText(await scriptSource()); toast('Script code copied — paste it into Code.gs'); }
+      catch (err) { toast(err.message.includes('script code') ? err.message : 'Copy failed — open google/Code.gs from the app’s GitHub repository instead.'); }
+    };
+    $('#aiRecheck', root).onclick = () => { forgetAiStatus(); body.innerHTML = '<p class="muted small">Checking…</p>'; paintAi().catch((e) => { body.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; }); };
   }
 
   // ---- Google Sync

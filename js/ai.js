@@ -26,9 +26,21 @@ export async function aiStatus({ fresh = false } = {}) {
   const cfg = await getConfig();
   if (!isConnected(cfg)) return { off: 'google' };
   if (!fresh && statusCache && Date.now() - statusCache.at < 60_000) return statusCache.value;
-  const value = await serverCall('aiStatus', {});
+  let value;
+  try { value = await serverCall('aiStatus', {}); } catch (e) {
+    // A script deployed before AI support answers "Unknown action: aiStatus".
+    if (/unknown action/i.test(e.message)) return { off: 'outdated' };
+    throw e;
+  }
   statusCache = { at: Date.now(), value };
   return value;
+}
+
+// The Code.gs that ships with this copy of the app, so the script always matches the app version.
+export async function scriptSource() {
+  const res = await fetch('./google/Code.gs', { cache: 'no-cache' });
+  if (!res.ok) throw new Error('Couldn’t load the script code (' + res.status + ').');
+  return res.text();
 }
 export const forgetAiStatus = () => { statusCache = null; };
 

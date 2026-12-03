@@ -580,6 +580,7 @@ export async function editorView(root, id, query = '') {
     try {
       st = await aiStatus();
       if (st.off === 'google') msg = 'Connect Google Sync in Settings, then connect your ChatGPT plan, to turn on AI.';
+      else if (st.off === 'outdated') msg = 'Your Google script needs a one-time update to turn on AI — see Settings → AI.';
       else if (!st.provider) msg = st.chatgpt?.connected && !st.chatgpt.plan ? 'ChatGPT plan use isn’t allowed yet — reconnect in Settings → AI.' : 'Connect your ChatGPT plan in Settings → AI to turn this on.';
     } catch { msg = navigator.onLine ? 'Couldn’t reach your Google script.' : 'AI needs an internet connection.'; }
     aiReady = !msg;
