@@ -1,7 +1,7 @@
 import { $, $$, esc, chrome, sheet, confirmSheet, toast, debounce, pickFile, busy } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, loadAll, clientFor, saveProject, deleteProject, brandLabel } from '../store.js';
-import { render, renderBlob, TEMPLATES, templateById, pageCount, pagesFor, photoKeys } from '../render.js';
+import { render, renderBlob, TEMPLATES, templateById, pageCount, pagesFor, photoKeys, photoCount, fitsPhotos } from '../render.js';
 import { SIZES, FONT_STYLES, HEADLINE_TAGS, ELEMENT_SIZES, tradeById } from '../presets.js';
 import { prepareImage, imageFor } from '../images.js';
 import { db, collectGarbage } from '../db.js';
@@ -131,6 +131,7 @@ export async function editorView(root, id, query = '') {
         <div class="tpl-strip" id="tplStrip">
           ${TEMPLATES.map((t) => `<button class="tpl" data-tpl="${t.id}"><canvas></canvas><span>${esc(t.label)}</span></button>`).join('')}
         </div>
+        <p class="muted small" id="tplNote" hidden></p>
         <div id="tplFields"></div>
         <h3 class="pane-h">Size</h3>
         <div class="size-seg">
@@ -259,7 +260,22 @@ export async function editorView(root, id, query = '') {
   root.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input,textarea,select')) document.body.classList.remove('typing'); }, 60));
 
   // ------------------------------------------------------------ photos
+  // Layouts that need more photos than the post has are hidden (the current one always stays).
+  function syncTplStrip() {
+    const n = photoCount(p);
+    let hidden = 0;
+    for (const b of $$('[data-tpl]', root)) {
+      const off = b.dataset.tpl !== p.template && !fitsPhotos(templateById(b.dataset.tpl), n);
+      if (b.hidden !== off) { b.hidden = off; if (!off) thumbsLater(); }
+      hidden += off;
+    }
+    const note = $('#tplNote', root);
+    note.hidden = !hidden;
+    note.textContent = n === 1 ? 'Showing layouts for one photo. Add another photo for the before & after layouts.' : '';
+  }
+
   async function renderSlots() {
+    syncTplStrip();
     for (const tile of $$('.slot-tile', root)) {
       const k = tile.dataset.slot, id = p.photos[k];
       const media = $('.slot-media', tile), acts = $('.slot-actions', tile);
@@ -335,6 +351,7 @@ export async function editorView(root, id, query = '') {
   const carouselPage = (i) => 3 + i;
 
   async function renderExtras() {
+    syncTplStrip();
     $('#extrasCount', root).textContent = p.extras.length ? `${p.extras.length} of ${MAX_EXTRAS}` : '';
     $('#extrasAdd', root).hidden = p.extras.length >= MAX_EXTRAS;
     const list = $('#extrasList', root);
@@ -685,6 +702,7 @@ export async function editorView(root, id, query = '') {
   // ------------------------------------------------------------ design
   function syncDesign() {
     $$('[data-tpl]', root).forEach((b) => b.classList.toggle('on', b.dataset.tpl === p.template));
+    syncTplStrip();
     $$('[data-size]', root).forEach((b) => b.classList.toggle('on', b.dataset.size === p.size));
     $$('[data-font]', root).forEach((b) => b.classList.toggle('on', b.dataset.font === (p.font || '')));
     $$('[data-show]', root).forEach((i) => i.checked = !!p.show[i.dataset.show]);

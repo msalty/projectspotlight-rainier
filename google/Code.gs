@@ -619,6 +619,9 @@ var ANALYZE_SYSTEM = [
   '- Use "" or [] for fields that do not apply to the chosen kind. The owner\'s notes override what the photos suggest.',
 ].join('\n');
 
+// How many photos each layout needs and can show: [min, max].
+var TEMPLATE_PHOTOS = { 'rs-hazard': [1, 3], 'rs-watch': [1, 2], 'rs-project': [1, 2], 'rs-split': [2, 2], 'rs-review': [0, 1] };
+
 var ANALYZE_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['kind', 'template', 'headline', 'kicker', 'title', 'subtitle', 'description', 'signoff', 'category', 'photos', 'risks', 'solutions', 'callout', 'review', 'caption', 'hashtags'],
@@ -666,9 +669,23 @@ function aiAnalyze_(req) {
   if (p.location) lines.push('Job town: ' + p.location + ' (you may mention the town, never an address)');
   if (req.kind) lines.push('The owner says this is a "' + req.kind + '" post.');
   lines.push('Owner\'s notes: ' + (req.notes || '(none: rely on the photos)'));
-  lines.push('Number of photos: ' + images.length);
+  var n = images.length;
+  var allowed = Object.keys(TEMPLATE_PHOTOS).filter(function (t) { return n === 0 || TEMPLATE_PHOTOS[t][0] <= n; });
+  lines.push('Number of photos: ' + n);
+  if (n === 1) {
+    lines.push('There is exactly ONE photo, so only one-photo layouts are possible: ' + allowed.join(', ') + '. Never "rs-split".',
+      'If the one photo is itself a before/after collage, or the owner calls it before & after, use kind "before_after" with',
+      'template "rs-project" and role "main". If it shows several hazards, "rs-hazard" with one photo is fine.');
+  } else if (n > 1) {
+    lines.push('There are ' + n + ' photos. Prefer a layout that shows as many of the useful ones as possible',
+      '(rs-hazard shows up to 3, rs-watch 2, rs-split 2, rs-project 2: a main photo and an inset). Use rs-review only for a review.');
+  }
+  lines.push('Allowed templates: ' + allowed.join(', ') + '.');
   lines.push('', 'Decide the post kind and template, assign every photo, and write the post.');
-  var r = aiJson_(ANALYZE_SYSTEM, lines.join('\n'), images, 'spotlight_post', ANALYZE_SCHEMA);
+  var schema = JSON.parse(JSON.stringify(ANALYZE_SCHEMA));
+  schema.properties.template.enum = allowed;
+  var r = aiJson_(ANALYZE_SYSTEM, lines.join('\n'), images, 'spotlight_post', schema);
+  if (allowed.indexOf(r.json.template) < 0) r.json.template = 'rs-project';
   return { result: r.json, provider: r.provider, model: r.model };
 }
 

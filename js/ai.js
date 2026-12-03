@@ -7,6 +7,7 @@ import { aiImageData, prepareImage } from './images.js';
 import { photoMeta } from './location.js';
 import { composeCaption } from './caption.js';
 import { db } from './db.js';
+import { templateById, fitsPhotos } from './render.js';
 
 export const POST_KINDS = [
   ['', 'Let AI decide'],
@@ -80,7 +81,10 @@ const listOf = (a) => (Array.isArray(a) ? a : []).map(clean).filter(Boolean).sli
 // Maps the AI result onto the project. `list` is the photos in the order they were sent (Photo 1…n).
 export function applyAnalysis(p, r, list, client) {
   const kind = TEMPLATE_FOR[r.kind] ? r.kind : 'project';
-  const template = ['rs-hazard', 'rs-watch', 'rs-project', 'rs-split', 'rs-review'].includes(r.template) ? r.template : TEMPLATE_FOR[kind];
+  let template = ['rs-hazard', 'rs-watch', 'rs-project', 'rs-split', 'rs-review'].includes(r.template) ? r.template : TEMPLATE_FOR[kind];
+  // Never a layout that needs more photos than there are (e.g. Before & After from a single photo).
+  const fits = (id) => fitsPhotos(templateById(id), list.length);
+  if (!fits(template)) template = [TEMPLATE_FOR[kind], 'rs-project'].find(fits);
 
   // Photo order as the AI wants them shown; anything it left out goes to the end.
   const seen = new Set();
@@ -101,14 +105,14 @@ export function applyAnalysis(p, r, list, client) {
   } else if (template === 'rs-hazard' || template === 'rs-watch') {
     const max = template === 'rs-hazard' ? 3 : 2;
     const picks = [];
-    while (picks.length < max) { const o = take((x) => x.role === 'hazard') || (picks.length ? null : take(shown)); if (!o) break; picks.push(o); }
+    while (picks.length < max) { const o = take((x) => x.role === 'hazard') || (picks.length ? null : take(shown) || take(() => true)); if (!o) break; picks.push(o); }
     while (picks.length < Math.min(max, 2)) { const o = take(shown); if (!o) break; picks.push(o); }
     [before, after] = picks;
     lead.push(...picks.slice(2)); // a third hazard photo is the first extra
   } else if (template === 'rs-review') {
     after = take((o) => o.role !== 'review' && o.role !== 'skip');
   } else {
-    after = take((o) => o.role === 'main') || take(shown);
+    after = take((o) => o.role === 'main') || take(shown) || take(() => true); // the main photo is never left empty
     before = take((o) => o.role === 'detail') || take(shown);
   }
 

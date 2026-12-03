@@ -1188,20 +1188,24 @@ function rsReview(T) {
 }
 
 export const TEMPLATES = [
-  { id: 'rs-hazard', label: 'Hazard Spotlight', house: true, draw: rsHazard, slotNames: { before: 'Photo 1', after: 'Photo 2' } },
-  { id: 'rs-watch', label: 'Hazard: Watch Out', house: true, draw: rsWatch, slotNames: { before: 'Photo 1', after: 'Photo 2' } },
-  { id: 'rs-project', label: 'Project Spotlight', house: true, draw: rsProject, slotNames: { before: 'Inset photo', after: 'Main photo' } },
-  { id: 'rs-split', label: 'Rainier Before & After', house: true, draw: rsSplit },
-  { id: 'rs-review', label: 'Customer Review', house: true, draw: rsReview, slotNames: { before: 'Extra photo', after: 'Background photo' } },
-  { id: 'split', label: 'Before & After', draw: beforeAfterTemplate('side') },
-  { id: 'diagonal', label: 'Diagonal', draw: beforeAfterTemplate('diag') },
-  { id: 'spotlight', label: 'Spotlight', draw: (T) => spotlight(T) },
-  { id: 'showcase', label: 'Showcase', draw: showcase },
-  { id: 'review', label: 'Review', draw: review },
-  { id: 'offer', label: 'Offer', draw: offer },
-  { id: 'carousel', label: 'Carousel', pages: (p) => ['Cover', 'Before', 'After', ...(p.extras || []).map((_, i) => `Photo ${i + 1}`), 'Details'], draw: carousel },
+  { id: 'rs-hazard', photos: [1, 3], label: 'Hazard Spotlight', house: true, draw: rsHazard, slotNames: { before: 'Photo 1', after: 'Photo 2' } },
+  { id: 'rs-watch', photos: [1, 2], label: 'Hazard: Watch Out', house: true, draw: rsWatch, slotNames: { before: 'Photo 1', after: 'Photo 2' } },
+  { id: 'rs-project', photos: [1, 2], label: 'Project Spotlight', house: true, draw: rsProject, slotNames: { before: 'Inset photo', after: 'Main photo' } },
+  { id: 'rs-split', photos: [2, 2], label: 'Rainier Before & After', house: true, draw: rsSplit },
+  { id: 'rs-review', photos: [0, 1], label: 'Customer Review', house: true, draw: rsReview, slotNames: { before: 'Extra photo', after: 'Background photo' } },
+  { id: 'split', photos: [2, 2], label: 'Before & After', draw: beforeAfterTemplate('side') },
+  { id: 'diagonal', photos: [2, 2], label: 'Diagonal', draw: beforeAfterTemplate('diag') },
+  { id: 'spotlight', photos: [1, 2], label: 'Spotlight', draw: (T) => spotlight(T) },
+  { id: 'showcase', photos: [1, 1], label: 'Showcase', draw: showcase },
+  { id: 'review', photos: [0, 1], label: 'Review', draw: review },
+  { id: 'offer', photos: [1, 1], label: 'Offer', draw: offer },
+  { id: 'carousel', photos: [2, 11], label: 'Carousel', pages: (p) => ['Cover', 'Before', 'After', ...(p.extras || []).map((_, i) => `Photo ${i + 1}`), 'Details'], draw: carousel },
 ];
 export const templateById = (id) => TEMPLATES.find((t) => t.id === id) || TEMPLATES[0];
+// `photos: [min, max]` is how many photos a layout needs and how many it can show.
+export const photoCount = (p) => photoKeys(p).length;
+// A layout fits when the post has the photos it needs. A post with no photos yet is offered every layout.
+export const fitsPhotos = (t, n) => n === 0 || (t.photos?.[0] ?? 1) <= n;
 // Slide names for a project (single-image templates have one unnamed page).
 export const pagesFor = (p) => { const t = templateById(p.template); return t.pages ? t.pages(p) : ['']; };
 export const pageCount = (p) => pagesFor(p).length;
