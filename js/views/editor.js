@@ -1,12 +1,13 @@
-import { $, $$, esc, chrome, sheet, confirmSheet, toast, debounce, pickFile } from '../ui.js';
+import { $, $$, esc, chrome, sheet, confirmSheet, toast, debounce, pickFile, busy } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, loadAll, clientFor, saveProject, deleteProject, brandLabel } from '../store.js';
-import { render, renderBlob, TEMPLATES, templateById, pageCount, pagesFor } from '../render.js';
+import { render, renderBlob, TEMPLATES, templateById, pageCount, pagesFor, photoKeys, photoCount, fitsPhotos } from '../render.js';
 import { SIZES, FONT_STYLES, HEADLINE_TAGS, ELEMENT_SIZES, tradeById } from '../presets.js';
-import { prepareImage, imageFor, aiImageData } from '../images.js';
+import { prepareImage, imageFor } from '../images.js';
 import { db, collectGarbage } from '../db.js';
 import { buildCaption, composeCaption } from '../caption.js';
-import { getConfig, isConnected, saveGraphicsToDrive, serverCall, refreshAiFlag } from '../sync.js';
+import { getConfig, isConnected, saveGraphicsToDrive } from '../sync.js';
+import { analyzeProject, aiStatus, projectPhotos, POST_KINDS } from '../ai.js';
 import { photoMeta, currentPosition, placeName } from '../location.js';
 import { makeVideo, VIDEO_STYLES, VIDEO_SIZES } from '../video.js';
 
@@ -14,13 +15,21 @@ let lastTab = 'photos';
 const touchUI = matchMedia('(pointer: coarse)').matches;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-export async function editorView(root, id) {
+const KIND_LABEL = { hazard: 'hazard spotlight', before_after: 'before & after', project: 'project spotlight', in_progress: 'work-in-progress', review: 'customer review', other: 'project' };
+
+export async function editorView(root, id, query = '') {
   await loadAll();
   let p = state.projects.find((x) => x.id === id);
   let persisted = !!p;
   if (!p && state.pendingProject?.id === id) p = state.pendingProject;
   if (!p) { toast('Project not found'); location.replace('#/'); return; }
   p.notes ??= ''; p.tone ||= 'professional'; p.photoMeta ||= {};
+  p.marks ||= {}; p.risks ||= []; p.solutions ||= [];
+  p.subtitle ??= ''; p.kicker ??= ''; p.signoff ??= ''; p.callout ??= '';
+  p.review = { text: '', name: '', stars: 5, source: '', ...(p.review || {}) };
+  const autoAi = new URLSearchParams(query).get('ai') === '1';
+  if (autoAi) history.replaceState(null, '', '#/p/' + p.id);
+  let aiKind = '';
   let client = clientFor(p);
   let page = 0, slots = [], selected = p.photos.after ? 'after' : 'before';
   let tab = lastTab;
@@ -82,13 +91,12 @@ export async function editorView(root, id) {
 
       <section class="pane" data-pane="details">
         <div class="card ai-card" id="aiCard">
-          <div class="ai-head">${icon('wand-sparkles')}<b>Write it with AI</b><small id="aiStatus"></small></div>
-          <textarea id="fNotes" rows="2" placeholder="A few words about the job — e.g. swapped old fuse box for a 200A panel, added surge protection">${esc(p.notes)}</textarea>
-          <div class="ai-row">
-            <div class="mini-seg" id="toneSeg">${['professional', 'friendly', 'bold'].map((t) => `<button data-tone="${t}">${t}</button>`).join('')}</div>
-            <label class="switch-row compact"><span>Use photos</span><input type="checkbox" role="switch" id="aiPhotos" checked></label>
-          </div>
-          <button class="btn primary" id="aiBtn">${icon('sparkles')}<span>Write title, description &amp; caption</span></button>
+          <div class="ai-head">${icon('wand-sparkles')}<b>Let AI build this post</b><small id="aiStatus"></small></div>
+          <p class="muted small">AI looks at the photos, decides what they show and writes everything on the graphic. Your photos are never changed.</p>
+          <div class="chip-row tight" id="kindChips">${POST_KINDS.map(([k, l]) => `<button class="chip sm" data-kind="${k}">${esc(l)}</button>`).join('')}</div>
+          <textarea id="fNotes" rows="2" placeholder="Optional: a few words — e.g. found this in an attic in Lititz, customer is replacing it">${esc(p.notes)}</textarea>
+          <button class="btn primary" id="aiBtn">${icon('scan-eye')}<span>Analyze photos &amp; write everything</span></button>
+          <p class="ai-plan small" id="aiPlan" hidden></p>
           <p class="muted small" id="aiNote" hidden></p>
         </div>
         <label class="field" ${state.clients.length > 1 ? '' : 'hidden'}><span>Brand</span>
@@ -111,6 +119,7 @@ export async function editorView(root, id) {
         </div>
         <label class="field"><span>Description <small id="descCount"></small></span>
           <textarea id="fDesc" rows="4" placeholder="What did you do? Keep it short — 1–3 sentences work best.">${esc(p.description)}</textarea></label>
+        <div id="rsFields"></div>
         <div class="field"><span>Headline tag</span>
           <input id="fHeadline" autocomplete="off" placeholder="Project Spotlight" value="${esc(p.headline)}">
           <div class="chip-row tight">${HEADLINE_TAGS.map((t) => `<button class="chip sm" data-headline="${esc(t)}">${esc(t)}</button>`).join('')}</div>
@@ -122,6 +131,7 @@ export async function editorView(root, id) {
         <div class="tpl-strip" id="tplStrip">
           ${TEMPLATES.map((t) => `<button class="tpl" data-tpl="${t.id}"><canvas></canvas><span>${esc(t.label)}</span></button>`).join('')}
         </div>
+        <p class="muted small" id="tplNote" hidden></p>
         <div id="tplFields"></div>
         <h3 class="pane-h">Size</h3>
         <div class="size-seg">
@@ -250,10 +260,27 @@ export async function editorView(root, id) {
   root.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input,textarea,select')) document.body.classList.remove('typing'); }, 60));
 
   // ------------------------------------------------------------ photos
+  // Layouts that need more photos than the post has are hidden (the current one always stays).
+  function syncTplStrip() {
+    const n = photoCount(p);
+    let hidden = 0;
+    for (const b of $$('[data-tpl]', root)) {
+      const off = b.dataset.tpl !== p.template && !fitsPhotos(templateById(b.dataset.tpl), n);
+      if (b.hidden !== off) { b.hidden = off; if (!off) thumbsLater(); }
+      hidden += off;
+    }
+    const note = $('#tplNote', root);
+    note.hidden = !hidden;
+    note.textContent = n === 1 ? 'Showing layouts for one photo. Add another photo for the before & after layouts.' : '';
+  }
+
   async function renderSlots() {
+    syncTplStrip();
     for (const tile of $$('.slot-tile', root)) {
       const k = tile.dataset.slot, id = p.photos[k];
       const media = $('.slot-media', tile), acts = $('.slot-actions', tile);
+      const name = slotName(k);
+      $('.slot-label', tile).textContent = name;
       tile.classList.toggle('filled', !!id);
       tile.classList.toggle('selected', k === selected && !!id);
       if (id) {
@@ -262,17 +289,19 @@ export async function editorView(root, id) {
         acts.innerHTML = `<button class="icon-btn glass" data-act="replace" aria-label="Replace ${k} photo">${icon('camera')}</button>
           <button class="icon-btn glass" data-act="remove" aria-label="Remove ${k} photo">${icon('trash-2')}</button>`;
       } else {
-        media.innerHTML = `<div class="slot-empty">${icon(k === 'before' ? 'image' : 'sparkles')}<b>Add ${k} photo</b></div>`;
+        media.innerHTML = `<div class="slot-empty">${icon(k === 'before' ? 'image' : 'sparkles')}<b>Add ${esc(name.toLowerCase().replace(/ photo$/, ''))} photo</b></div>`;
         acts.innerHTML = `${touchUI ? `<button class="btn primary sm" data-act="camera">${icon('camera')}Camera</button>` : ''}
           <button class="btn ${touchUI ? 'tonal' : 'primary'} sm" data-act="library">${icon('images')}${touchUI ? 'Library' : 'Choose photo'}</button>`;
       }
     }
-    $$('[data-sel]', root).forEach((b) => b.classList.toggle('on', b.dataset.sel === selected));
+    $$('[data-sel]', root).forEach((b) => { b.classList.toggle('on', b.dataset.sel === selected); b.textContent = slotName(b.dataset.sel); });
     $('#zoom', root).value = (p.adjust[selected] || {}).zoom || 1;
     $('#adjust', root).hidden = !p.photos.before && !p.photos.after;
     // Until both photos are in, a big empty preview just pushes the photo buttons off screen.
     $('.editor', root).classList.toggle('needs-photos', !p.photos.before || !p.photos.after);
   }
+
+  function slotName(k) { return templateById(p.template).slotNames?.[k] || k; }
 
   async function addPhoto(k, capture) {
     const file = await pickFile({ capture });
@@ -307,7 +336,7 @@ export async function editorView(root, id) {
     }
     if (act === 'replace') {
       if (!touchUI) return addPhoto(k, false);
-      const v = await sheet({ title: `Replace ${k} photo`, actions: [{ label: 'Take photo', icon: 'camera', value: 'c' }, { label: 'Choose from library', icon: 'images', value: 'l' }] });
+      const v = await sheet({ title: `Replace ${slotName(k).toLowerCase()}`, actions: [{ label: 'Take photo', icon: 'camera', value: 'c' }, { label: 'Choose from library', icon: 'images', value: 'l' }] });
       if (v) addPhoto(k, v === 'c');
       return;
     }
@@ -322,6 +351,7 @@ export async function editorView(root, id) {
   const carouselPage = (i) => 3 + i;
 
   async function renderExtras() {
+    syncTplStrip();
     $('#extrasCount', root).textContent = p.extras.length ? `${p.extras.length} of ${MAX_EXTRAS}` : '';
     $('#extrasAdd', root).hidden = p.extras.length >= MAX_EXTRAS;
     const list = $('#extrasList', root);
@@ -393,6 +423,7 @@ export async function editorView(root, id) {
     }
     changed();
     renderExtras();
+    renderRsFields();
   });
   $('#extrasList', root).addEventListener('input', (e) => {
     const key = e.target.dataset.xcap;
@@ -407,8 +438,9 @@ export async function editorView(root, id) {
   $('#swapBtn', root).onclick = () => {
     p.photos = { before: p.photos.after, after: p.photos.before };
     p.adjust = { before: p.adjust.after, after: p.adjust.before };
-    p.photoMeta = { before: p.photoMeta.after, after: p.photoMeta.before };
-    changed(); renderSlots();
+    p.photoMeta = { ...p.photoMeta, before: p.photoMeta.after, after: p.photoMeta.before };
+    p.marks = { ...p.marks, before: p.marks.after, after: p.marks.before };
+    changed(); renderSlots(); renderRsFields();
   };
   $$('[data-sel]', root).forEach((b) => b.onclick = () => { selected = b.dataset.sel; renderSlots(); });
   const adj = (k) => (p.adjust[k] ||= { fx: 0.5, fy: 0.5, zoom: 1 });
@@ -551,76 +583,126 @@ export async function editorView(root, id) {
     } catch (err) { toast(err.message); } finally { btn.disabled = false; btn.classList.remove('spin'); }
   };
 
-  // ------------------------------------------------------------ AI writing
+  // ------------------------------------------------------------ AI: analyze photos and build the post
   $('#fNotes', root).addEventListener('input', (e) => { p.notes = e.target.value; changed({ redraw: false }); });
-  const syncTone = () => $$('[data-tone]', root).forEach((b) => b.classList.toggle('on', b.dataset.tone === p.tone));
-  $$('[data-tone]', root).forEach((b) => b.onclick = () => { p.tone = b.dataset.tone; syncTone(); changed({ redraw: false }); });
-  syncTone();
+  const syncKind = () => $$('[data-kind]', root).forEach((b) => b.classList.toggle('on', b.dataset.kind === aiKind));
+  $$('[data-kind]', root).forEach((b) => b.onclick = () => { aiKind = b.dataset.kind; syncKind(); });
+  syncKind();
 
+  let aiReady = false;
   async function aiAvailability() {
-    const cfg = await getConfig();
-    const note = $('#aiNote', root), btn = $('#aiBtn', root);
+    const note = $('#aiNote', root), plan = $('#aiPlan', root);
     let msg = '';
-    if (!isConnected(cfg)) msg = 'Connect Google Sync in Settings to turn on AI writing.';
-    else if (!cfg.ai) {
-      try { if (!await refreshAiFlag()) msg = 'Add your Claude API key to the Google script to turn this on (see the setup guide).'; }
-      catch { msg = navigator.onLine ? 'Couldn\'t reach your Google script.' : 'AI writing needs an internet connection.'; }
-    }
-    note.textContent = msg;
+    let st = null;
+    try {
+      st = await aiStatus();
+      if (st.off === 'google') msg = 'Connect Google Sync in Settings, then connect your ChatGPT plan, to turn on AI.';
+      else if (st.off === 'outdated') msg = 'Your Google script needs a one-time update to turn on AI — see Settings → AI.';
+      else if (!st.provider) msg = st.chatgpt?.connected && !st.chatgpt.plan ? 'ChatGPT plan use isn’t allowed yet — reconnect in Settings → AI.' : 'Connect your ChatGPT plan in Settings → AI to turn this on.';
+    } catch { msg = navigator.onLine ? 'Couldn’t reach your Google script.' : 'AI needs an internet connection.'; }
+    aiReady = !msg;
+    note.innerHTML = msg ? `${esc(msg)} <a href="#/settings">Open Settings</a>` : '';
     note.hidden = !msg;
-    btn.disabled = !!msg;
     $('#aiCard', root).classList.toggle('off', !!msg);
+    plan.hidden = !(st && st.provider === 'chatgpt');
+    if (!plan.hidden) plan.innerHTML = `${icon('sparkles')}<span>Using ChatGPT plan</span><a href="${esc(st.usageUrl)}" target="_blank" rel="noopener">Manage usage</a>`;
+    return aiReady;
   }
 
-  $('#aiBtn', root).onclick = async (e) => {
-    const btn = e.currentTarget;
-    if (!p.notes.trim() && !p.photos.before && !p.photos.after) { toast('Add a few words or a photo first.'); $('#fNotes', root).focus(); return; }
+  // Re-syncs every input after the AI (or Undo) replaced the project's content.
+  function refreshAll() {
+    $('#fTitle', root).value = p.title;
+    $('#fDesc', root).value = p.description;
+    $('#fCategory', root).value = p.category;
+    $('#fHeadline', root).value = p.headline;
+    $('#fLocation', root).value = p.location;
+    $('#appbar h1').textContent = p.title || 'New project';
+    updateCount(); renderCatChips(); renderLocChips(); renderRsFields(); renderExtras(); syncDesign(); refreshCaption();
+    selected = p.photos.after ? 'after' : 'before';
+    renderSlots();
+  }
+
+  async function runAi() {
+    if (!projectPhotos(p).length && !p.notes.trim()) { toast('Add a photo first.'); showTab('photos'); return; }
+    if (!aiReady && !await aiAvailability()) { toast($('#aiNote', root).textContent.replace(/Open Settings$/, '').trim()); return; }
+    const btn = $('#aiBtn', root);
     btn.disabled = true;
-    const label = btn.innerHTML;
-    btn.innerHTML = `${icon('loader-circle', 'spin')}<span>Writing…</span>`;
+    const before = structuredClone(p);
+    const ov = busy('Looking at your photos…');
     try {
-      const images = [];
-      if ($('#aiPhotos', root).checked) {
-        for (const k of ['before', 'after']) {
-          if (!p.photos[k]) continue;
-          const data = await aiImageData(p.photos[k]);
-          if (data) images.push({ label: k === 'before' ? 'Before' : 'After', mime: 'image/jpeg', data });
-        }
-      }
-      const res = await serverCall('aiWrite', {
-        notes: p.notes, tone: p.tone, images,
-        client: { name: client.name, trade: tradeById(client.trade).label, serviceArea: client.serviceArea },
-        project: { title: p.title, description: p.description, category: p.category, location: p.location },
-      });
-      const ai = res.copy || {};
-      const prev = { title: p.title, description: p.description, category: p.category, caption: p.caption };
-      const apply = (v) => {
-        Object.assign(p, v);
-        $('#fTitle', root).value = p.title;
-        $('#fDesc', root).value = p.description;
-        $('#fCategory', root).value = p.category;
-        $('#appbar h1').textContent = p.title || 'New project';
-        updateCount(); renderCatChips(); refreshCaption();
-        changed();
-      };
-      apply({
-        title: ai.title || p.title,
-        description: ai.description || p.description,
-        category: ai.category || p.category,
-        caption: composeCaption(ai, client),
-      });
-      toast('Written — review and tweak anything', { label: 'Undo', onClick: () => apply(prev) });
+      const info = await analyzeProject(p, client, { notes: p.notes, kind: aiKind, onStep: ov.set });
+      page = 0;
+      refreshAll();
+      changed();
+      showTab('details');
+      const undo = () => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, structuredClone(before)); page = 0; refreshAll(); changed(); };
+      toast(`Built a ${KIND_LABEL[info.kind] || 'project'} post — check it and share`, { label: 'Undo', onClick: undo });
     } catch (err) {
       toast(err.message);
     } finally {
-      btn.innerHTML = label;
+      ov.close();
       btn.disabled = false;
     }
-  };
+  }
+  $('#aiBtn', root).onclick = () => runAi();
+
+  // ------------------------------------------------------------ Rainier template fields
+  const lines = (a) => (Array.isArray(a) ? a : []).join('\n');
+  function renderRsFields() {
+    const box = $('#rsFields', root);
+    const t = p.template;
+    if (!t.startsWith('rs-')) { box.innerHTML = ''; return; }
+    const hazard = t === 'rs-hazard' || t === 'rs-watch';
+    const keys = hazard ? photoKeys(p).slice(0, t === 'rs-hazard' ? 3 : 2) : [];
+    box.innerHTML = `
+      ${t !== 'rs-review' ? `<label class="field"><span>${t === 'rs-watch' ? 'Second headline line' : 'Subtitle'} <small>printed in yellow under the title</small></span>
+        <input data-rk="subtitle" autocomplete="off" placeholder="${t === 'rs-watch' ? 'If you see this' : 'On a new construction home'}" value="${esc(p.subtitle)}"></label>` : ''}
+      ${t === 'rs-project' || t === 'rs-split' ? `<label class="field"><span>Sign-off <small>script line</small></span>
+        <input data-rk="signoff" autocomplete="off" placeholder="Looking forward to the trim out!" value="${esc(p.signoff)}"></label>` : ''}
+      <label class="field"><span>Header line <small>small text under the header title</small></span>
+        <input data-rk="kicker" autocomplete="off" placeholder="${hazard ? 'See it. Know it. Stay safe.' : 'Optional'}" value="${esc(p.kicker)}"></label>
+      ${keys.length ? `<h3 class="pane-h">Photo tags</h3><div class="mark-list">${keys.map((k, i) => `
+        <div class="mark-row" data-mk="${esc(k)}">
+          <img alt="" data-mimg="${esc(k)}">
+          <div class="mark-fields">
+            <input data-mf="label" placeholder="${t === 'rs-watch' ? 'Real photo' : 'Open splice'}" autocomplete="off" value="${esc(p.marks[k]?.label)}" aria-label="Tag for photo ${i + 1}">
+            ${t === 'rs-hazard' ? `<input data-mf="caption" placeholder="One sentence about what's wrong" autocomplete="off" value="${esc(p.marks[k]?.caption)}" aria-label="Caption for photo ${i + 1}">` : ''}
+          </div>
+        </div>`).join('')}</div>` : ''}
+      ${hazard ? `<label class="field"><span>${t === 'rs-hazard' ? 'The risks' : 'Potential risks'} <small>one per line</small></span>
+        <textarea data-rl="risks" rows="4" placeholder="Shock and fire hazard">${esc(lines(p.risks))}</textarea></label>` : ''}
+      ${t === 'rs-hazard' ? `<label class="field"><span>The solution <small>one per line</small></span>
+        <textarea data-rl="solutions" rows="4" placeholder="Install covers on all electrical boxes">${esc(lines(p.solutions))}</textarea></label>` : ''}
+      ${hazard ? `<label class="field"><span>Call-out box</span>
+        <input data-rk="callout" autocomplete="off" placeholder="If you see these issues, call a qualified electrician." value="${esc(p.callout)}"></label>` : ''}
+      ${t === 'rs-review' ? `
+        <label class="field"><span>Customer review</span><textarea data-rv="text" rows="4" placeholder="Paste or type the review…">${esc(p.review.text)}</textarea></label>
+        <div class="two">
+          <label class="field"><span>Customer name</span><input data-rv="name" placeholder="Sarah M." value="${esc(p.review.name)}"></label>
+          <label class="field"><span>Stars</span><select data-rv="stars">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${+p.review.stars === n ? 'selected' : ''}>${'★'.repeat(n)}</option>`).join('')}</select></label>
+        </div>
+        <label class="field"><span>Where it was posted</span><input data-rv="source" placeholder="Google" value="${esc(p.review.source)}"></label>` : ''}`;
+    for (const k of keys) {
+      const id = k.startsWith('x:') ? p.extras.find((x) => 'x:' + x.key === k)?.id : p.photos[k];
+      imageFor(id).then((img) => { const el = $(`[data-mimg="${CSS.escape(k)}"]`, box); if (img && el) el.src = img.src; });
+    }
+  }
+  $('#rsFields', root).addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.rk) p[el.dataset.rk] = el.value;
+    else if (el.dataset.rl) p[el.dataset.rl] = el.value.split('\n').map((x) => x.trim()).filter(Boolean);
+    else if (el.dataset.rv) p.review[el.dataset.rv] = el.dataset.rv === 'stars' ? +el.value : el.value;
+    else if (el.dataset.mf) {
+      const k = el.closest('[data-mk]').dataset.mk;
+      p.marks[k] = { ...(p.marks[k] || {}), [el.dataset.mf]: el.value };
+    } else return;
+    changed();
+  });
 
   // ------------------------------------------------------------ design
   function syncDesign() {
     $$('[data-tpl]', root).forEach((b) => b.classList.toggle('on', b.dataset.tpl === p.template));
+    syncTplStrip();
     $$('[data-size]', root).forEach((b) => b.classList.toggle('on', b.dataset.size === p.size));
     $$('[data-font]', root).forEach((b) => b.classList.toggle('on', b.dataset.font === (p.font || '')));
     $$('[data-show]', root).forEach((i) => i.checked = !!p.show[i.dataset.show]);
@@ -651,7 +733,7 @@ export async function editorView(root, id) {
       box.innerHTML = `<p class="muted small">Carousel exports ${pageCount(p)} slides — cover, before, after, ${n ? `${n} more photo${n === 1 ? '' : 's'}, ` : ''}and details. ${n ? '' : 'Add more photos on the Photos tab to make it longer. '}Use the arrows on the preview to check each one.</p>`;
     } else box.innerHTML = '';
   }
-  $$('[data-tpl]', root).forEach((b) => b.onclick = () => { p.template = b.dataset.tpl; page = 0; syncDesign(); changed(); });
+  $$('[data-tpl]', root).forEach((b) => b.onclick = () => { p.template = b.dataset.tpl; page = 0; syncDesign(); renderRsFields(); renderSlots(); changed(); });
   $$('[data-size]', root).forEach((b) => b.onclick = () => { p.size = b.dataset.size; syncDesign(); changed(); thumbsLater(0); });
   $$('[data-font]', root).forEach((b) => b.onclick = () => { p.font = b.dataset.font; syncDesign(); changed(); });
   $$('[data-psize]', root).forEach((seg) => seg.addEventListener('click', (e) => {
@@ -854,12 +936,16 @@ export async function editorView(root, id) {
   renderCatChips();
   renderLocChips();
   renderExtras();
-  aiAvailability();
+  renderRsFields();
   syncDesign();
-  showTab(tab);
+  showTab(autoAi ? 'details' : tab);
   await renderSlots();
   await redraw();
   status(persisted ? 'Saved on this device' : '');
+  if (autoAi) {
+    if (await aiAvailability()) runAi();
+    else toast('Photos saved. Connect AI in Settings to fill in the post automatically.', { label: 'Settings', onClick: () => { location.hash = '#/settings'; } });
+  } else aiAvailability();
 
   return async () => {
     document.body.classList.remove('typing');

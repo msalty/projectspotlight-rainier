@@ -1,13 +1,13 @@
 {
-  "name": "Project Spotlight",
-  "short_name": "Spotlight",
-  "description": "Turn finished jobs into branded before & after social posts.",
+  "name": "Rainier Spotlight",
+  "short_name": "Rainier",
+  "description": "Snap a job and AI builds a Rainier Electric hazard, project or review post.",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f1b2d",
-  "theme_color": "#0f1b2d",
+  "background_color": "#0b3d91",
+  "theme_color": "#0b3d91",
   "categories": ["business", "productivity", "photo"],
   "icons": [
     { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
@@ -16,6 +16,6 @@
     { "src": "./icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "New project", "url": "./#/new", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "New post", "url": "./#/new", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

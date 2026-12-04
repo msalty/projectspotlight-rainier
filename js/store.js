@@ -1,6 +1,6 @@
 // In-memory cache of records over IndexedDB, plus thumbnail generation.
 import { db, collectGarbage } from './db.js';
-import { newClient } from './presets.js';
+import { newClient, RAINIER_BRAND } from './presets.js';
 import { render } from './render.js';
 import { scheduleSync, recordDeletion } from './sync.js';
 
@@ -17,6 +17,29 @@ export async function loadAll() {
 
 const PLACEHOLDER = newClient({ id: '_none', name: '' });
 export const clientFor = (p) => state.clients.find((c) => c.id === p.clientId) || state.clients[0] || PLACEHOLDER;
+
+// A brand set up for Rainier Electric, with the bundled logo.
+export async function rainierClient(overrides = {}) {
+  let logo = null;
+  try {
+    const res = await fetch('./icons/rainier-logo.jpg');
+    if (res.ok) logo = await db.putBlob(await res.blob());
+  } catch { /* offline before the logo was cached: the brand works without it */ }
+  return newClient({ ...RAINIER_BRAND, logo, ...overrides });
+}
+
+// The brand a new project should use: the one asked for, else the most recently used, else a new
+// Rainier Electric brand.
+export async function defaultClientId(want) {
+  await loadAll();
+  if (state.clients.some((c) => c.id === want)) return want;
+  const recent = [...state.projects].sort((a, b) => b.updated - a.updated)[0];
+  const id = recent?.clientId || state.clients[0]?.id;
+  if (id) return id;
+  const c = await rainierClient();
+  await saveClient(c);
+  return c.id;
+}
 
 export async function saveProject(p) {
   await db.put('projects', p);

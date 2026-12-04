@@ -12,8 +12,12 @@
  *
  * The app talks to this script with POST requests carrying a secret key created by `setup`.
  *
- * Optional AI writing: add a Script Property ANTHROPIC_API_KEY (your Claude API key). The key stays
- * here in your Google account and is never sent to the app. CLAUDE_MODEL overrides the model.
+ * AI (photo analysis and writing) runs through this script so no credential ever reaches a phone:
+ *   - ChatGPT plan: connect with "Continue with ChatGPT" in the app (Settings → AI). Tokens are kept in
+ *     this script's properties (CHATGPT_CREDS) and refreshed here; a weekly trigger keeps them alive.
+ *   - or Script Property OPENAI_API_KEY (an OpenAI API key), optional AI_MODEL_OPENAI;
+ *   - or Script Property ANTHROPIC_API_KEY (a Claude API key), optional CLAUDE_MODEL.
+ *   AI_PROVIDER (chatgpt | openai | claude) forces one when several are set up.
  */
 
 var PROJECT_COLS = ['id', 'title', 'client', 'category', 'location', 'description', 'template', 'size', 'before', 'after', 'updated', 'deleted', 'serverTime', 'json'];
@@ -37,6 +41,7 @@ function setup() {
   sheet_('Files', FILE_COLS);
   folder_('Photos');
   folder_('Graphics');
+  ensureKeepAlive_();
   Logger.log('Setup complete.\n\nYour secret key:\n\n    %s\n\nNext: Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone).', token);
   return token;
 }
@@ -89,13 +94,20 @@ var ACTIONS = {
   getBlob: { lock: false, fn: getBlob_ },
   putGraphic: { lock: false, fn: putGraphic_ },
   aiWrite: { lock: false, fn: aiWrite_ },
+  aiAnalyze: { lock: false, fn: aiAnalyze_ },
+  aiStatus: { lock: false, fn: aiStatus_ },
+  aiModels: { lock: false, fn: aiModels_ },
+  aiSetModel: { lock: false, fn: aiSetModel_ },
+  chatgptStart: { lock: false, fn: chatgptStart_ },
+  chatgptFinish: { lock: false, fn: chatgptFinish_ },
+  chatgptSignOut: { lock: false, fn: chatgptSignOut_ },
   geocode: { lock: false, fn: geocode_ },
 };
 
 // ---------------------------------------------------------------- actions
 
 function info_() {
-  return { sheetUrl: spreadsheet_().getUrl(), folderUrl: root_().getUrl(), now: Date.now(), ai: aiEnabled_() };
+  return { sheetUrl: spreadsheet_().getUrl(), folderUrl: root_().getUrl(), now: Date.now(), ai: aiEnabled_(), aiProvider: aiProvider_() };
 }
 
 // Records changed on the server after `since` (server clock), including deletions.
@@ -163,9 +175,521 @@ function putGraphic_(req) {
   return { url: file.getUrl(), folderUrl: folder_('Graphics').getUrl() };
 }
 
-// ---------------------------------------------------------------- AI writing (Claude API)
+// ---------------------------------------------------------------- AI (ChatGPT plan, OpenAI API key or Claude)
+//
+// The app never holds an AI credential. It sends photos and notes here; this script calls the AI
+// with whichever provider is set up, in this order unless AI_PROVIDER says otherwise:
+//   1. "chatgpt" — the owner's ChatGPT Plus/Pro plan, connected with Sign in with ChatGPT in the
+//      app's Settings. Tokens are stored in this script's properties and refreshed here.
+//   2. "openai"  — Script Property OPENAI_API_KEY (billed to an OpenAI API account).
+//   3. "claude"  — Script Property ANTHROPIC_API_KEY.
 
 var AI_DEFAULT_MODEL = 'claude-opus-5';
+var OPENAI_DEFAULT_MODEL = 'gpt-5-mini';
+var OPENAI_API = 'https://api.openai.com/v1';
+var SIWC_ISSUER = 'https://auth.openai.com';
+var SIWC_AUTHORIZE = 'https://auth.openai.com/api/accounts/authorize';
+var SIWC_TOKEN = 'https://auth.openai.com/api/accounts/oauth/token';
+var SIWC_REDIRECT = 'http://127.0.0.1:1455/auth/callback';
+var SIWC_SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
+var SIWC_PLAN_SCOPE = 'chatgpt.tokens.use.direct';
+var SIWC_AGENT_NAME = 'Rainier Project Spotlight';
+var USAGE_URL = 'https://chatgpt.com/settings/usage';
+
+function props_() { return PropertiesService.getScriptProperties(); }
+
+function chatgptCreds_() { return parse_(props_().getProperty('CHATGPT_CREDS')) || {}; }
+function saveChatgptCreds_(c) { props_().setProperty('CHATGPT_CREDS', JSON.stringify(c)); }
+function chatgptReady_() { var c = chatgptCreds_(); return !!(c.refresh_token && c.plan); }
+
+function aiProviders_() {
+  var p = props_();
+  return { chatgpt: chatgptReady_(), openai: !!p.getProperty('OPENAI_API_KEY'), claude: !!p.getProperty('ANTHROPIC_API_KEY') };
+}
+
+function aiProvider_() {
+  var have = aiProviders_();
+  var forced = props_().getProperty('AI_PROVIDER');
+  if (forced && have[forced]) return forced;
+  return have.chatgpt ? 'chatgpt' : have.openai ? 'openai' : have.claude ? 'claude' : null;
+}
+
+function aiEnabled_() { return !!aiProvider_(); }
+
+function modelFor_(provider) {
+  var p = props_();
+  if (provider === 'chatgpt') return p.getProperty('AI_MODEL_CHATGPT') || firstChatgptModel_();
+  if (provider === 'openai') return p.getProperty('AI_MODEL_OPENAI') || p.getProperty('OPENAI_MODEL') || OPENAI_DEFAULT_MODEL;
+  return p.getProperty('CLAUDE_MODEL') || AI_DEFAULT_MODEL;
+}
+
+// ---- Sign in with ChatGPT (ChatGPT plan usage)
+// Follows OpenAI's flow for open-source and self-hosted apps: the app opens the authorize page with
+// PKCE, the owner pastes back the loopback callback address, and this script — the "host" that keeps
+// the credentials — exchanges the code and refreshes tokens. No client secret is involved.
+
+function hostId_() {
+  var p = props_();
+  var id = p.getProperty('CHATGPT_HOST_ID');
+  if (!id) { id = 'urn:uuid:' + Utilities.getUuid(); p.setProperty('CHATGPT_HOST_ID', id); }
+  return id;
+}
+
+function oidc_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('oidc');
+  if (hit) return JSON.parse(hit);
+  var conf = {};
+  try {
+    var res = UrlFetchApp.fetch(SIWC_ISSUER + '/.well-known/openid-configuration', { muteHttpExceptions: true });
+    if (res.getResponseCode() === 200) conf = JSON.parse(res.getContentText());
+  } catch (e) { /* fall back to the documented endpoints */ }
+  var out = {
+    authorize: conf.authorization_endpoint || SIWC_AUTHORIZE,
+    token: conf.token_endpoint || SIWC_TOKEN,
+    revoke: conf.revocation_endpoint || '',
+  };
+  cache.put('oidc', JSON.stringify(out), 21600);
+  return out;
+}
+
+// Everything the app needs to build the authorize URL (it keeps the PKCE verifier, state and nonce).
+function chatgptStart_() {
+  var c = chatgptCreds_();
+  return {
+    authorize: oidc_().authorize,
+    clientId: c.client_id || '',
+    hostId: hostId_(),
+    agentName: SIWC_AGENT_NAME,
+    redirectUri: SIWC_REDIRECT,
+    scope: SIWC_SCOPES,
+    resource: OPENAI_API,
+    loginHint: c.email || '',
+  };
+}
+
+function b64urlJson_(part) {
+  var s = String(part || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return JSON.parse(Utilities.newBlob(Utilities.base64Decode(s)).getDataAsString());
+}
+
+function tokenRequest_(form) {
+  var res = UrlFetchApp.fetch(oidc_().token, { method: 'post', payload: form, muteHttpExceptions: true });
+  var data = parse_(res.getContentText()) || {};
+  return { code: res.getResponseCode(), data: data };
+}
+
+// Exchanges the authorization code. The ID token arrives straight from OpenAI's token endpoint over
+// TLS, so (per OpenID Connect Core §3.1.3.7) its issuer, audience, expiry and nonce are checked here
+// and the TLS connection stands in for a signature check, which Apps Script has no RSA verifier for.
+function chatgptFinish_(req) {
+  var clientId = String(req.clientId || '');
+  if (!/^oaiapp_|^[\w-]{6,}$/.test(clientId) || clientId === 'dynamic_agent_client') throw new Error('The sign-in did not return an app registration. Start again from Settings.');
+  if (!req.code || !req.verifier) throw new Error('Missing sign-in code.');
+  var prev = chatgptCreds_();
+  if (prev.client_id && prev.client_id !== clientId && !req.newAccount) throw new Error('That sign-in belongs to a different app registration. Start again from Settings.');
+  var r = tokenRequest_({
+    grant_type: 'authorization_code', client_id: clientId, code: req.code, code_verifier: req.verifier,
+    redirect_uri: req.redirectUri || SIWC_REDIRECT, resource: OPENAI_API,
+  });
+  if (r.code !== 200) {
+    var err = r.data.error_description || r.data.error || ('error ' + r.code);
+    if (r.data.error === 'invalid_grant') err = 'That sign-in link was already used or has expired. Start again from Settings.';
+    throw new Error('ChatGPT sign-in failed: ' + err);
+  }
+  var t = r.data;
+  var claims = b64urlJson_(String(t.id_token || '').split('.')[1]);
+  var aud = [].concat(claims.aud || []);
+  if (claims.iss !== SIWC_ISSUER || aud.indexOf(clientId) < 0) throw new Error('ChatGPT sign-in could not be verified (issuer/audience).');
+  if (!claims.exp || claims.exp * 1000 < Date.now() - 60000) throw new Error('ChatGPT sign-in expired. Try again.');
+  if (req.nonce && claims.nonce !== req.nonce) throw new Error('ChatGPT sign-in could not be verified (nonce).');
+  if (prev.subject && prev.subject !== claims.sub && !req.newAccount) throw new Error('You signed in with a different ChatGPT account than before. Sign out in Settings first to switch accounts.');
+  var scopes = String(t.scope || '').split(/\s+/).filter(String);
+  var creds = {
+    email: claims.email || '', subject: claims.sub, client_id: clientId, ext_agent_host_id: hostId_(),
+    access_token: t.access_token, refresh_token: t.refresh_token, token_type: t.token_type || 'Bearer',
+    expires_at: Date.now() + (Number(t.expires_in) || 3600) * 1000, scopes: scopes,
+    plan: scopes.indexOf(SIWC_PLAN_SCOPE) >= 0, saved_at: new Date().toISOString(),
+  };
+  saveChatgptCreds_(creds);
+  CacheService.getScriptCache().remove('chatgpt-models');
+  ensureKeepAlive_();
+  return { email: creds.email, plan: creds.plan, models: creds.plan ? chatgptModels_() : [] };
+}
+
+var UNUSABLE_REFRESH = ['invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused'];
+
+// A valid access token, refreshing (serialized under the script lock) when it is near expiry.
+function chatgptAccessToken_(force) {
+  var c = chatgptCreds_();
+  if (!c.refresh_token) throw new Error('ChatGPT is not connected. Sign in from Settings → AI.');
+  if (!force && c.access_token && Date.now() < c.expires_at - 120000) return c.access_token;
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    c = chatgptCreds_(); // another request may have refreshed while we waited
+    if (!force && c.access_token && Date.now() < c.expires_at - 120000) return c.access_token;
+    var r = tokenRequest_({ grant_type: 'refresh_token', client_id: c.client_id, refresh_token: c.refresh_token, resource: OPENAI_API });
+    if (r.code !== 200) {
+      var code = typeof r.data.error === 'string' ? r.data.error : (r.data.error && r.data.error.code) || r.data.code || '';
+      if (UNUSABLE_REFRESH.indexOf(code) >= 0 || r.code === 401) {
+        c.access_token = ''; c.refresh_token = ''; c.plan = false;
+        saveChatgptCreds_(c);
+        throw new Error('Your ChatGPT sign-in has expired or was disconnected. Sign in again from Settings → AI.');
+      }
+      if (code === 'invalid_client') throw new Error('The ChatGPT app registration is no longer valid. Sign out and sign in again from Settings → AI.');
+      throw new Error('Could not renew the ChatGPT sign-in (' + (code || r.code) + '). Try again in a minute.');
+    }
+    var t = r.data;
+    c.access_token = t.access_token;
+    if (t.refresh_token) c.refresh_token = t.refresh_token;
+    c.expires_at = Date.now() + (Number(t.expires_in) || 3600) * 1000;
+    if (t.scope) { c.scopes = String(t.scope).split(/\s+/).filter(String); c.plan = c.scopes.indexOf(SIWC_PLAN_SCOPE) >= 0; }
+    saveChatgptCreds_(c);
+    return c.access_token;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Runs weekly (installed on first sign-in) so the 30-day refresh token never lapses. */
+function chatgptKeepAlive() {
+  if (chatgptCreds_().refresh_token) chatgptAccessToken_(true);
+}
+
+function ensureKeepAlive_() {
+  try {
+    var exists = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'chatgptKeepAlive'; });
+    if (!exists) ScriptApp.newTrigger('chatgptKeepAlive').timeBased().everyDays(7).create();
+  } catch (e) { /* needs the "manage triggers" permission: run setup again to grant it */ }
+}
+
+function chatgptSignOut_() {
+  var c = chatgptCreds_();
+  var confirmed = false;
+  var revoke = oidc_().revoke;
+  if (c.refresh_token && revoke) {
+    for (var i = 0; i < 3 && !confirmed; i++) {
+      try {
+        var res = UrlFetchApp.fetch(revoke, { method: 'post', payload: { token: c.refresh_token, token_type_hint: 'refresh_token', client_id: c.client_id }, muteHttpExceptions: true });
+        confirmed = res.getResponseCode() === 200;
+        if (res.getResponseCode() < 500) break;
+      } catch (e) { /* retry */ }
+      Utilities.sleep(800 * (i + 1));
+    }
+  }
+  // Keep the registration (client ID, account) and the host ID for the next sign-in.
+  saveChatgptCreds_({ client_id: c.client_id, email: c.email, subject: c.subject, ext_agent_host_id: c.ext_agent_host_id });
+  return { revoked: confirmed };
+}
+
+function firstChatgptModel_() {
+  var list = chatgptModels_();
+  if (!list.length) throw new Error('No ChatGPT models are available for this account.');
+  return list[0].id;
+}
+
+function chatgptModels_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('chatgpt-models');
+  if (hit) return JSON.parse(hit);
+  var res = UrlFetchApp.fetch(OPENAI_API + '/models', { headers: { Authorization: 'Bearer ' + chatgptAccessToken_() }, muteHttpExceptions: true });
+  var data = parse_(res.getContentText()) || {};
+  if (res.getResponseCode() !== 200) throw new Error(openaiError_(res.getResponseCode(), data, 'chatgpt'));
+  var list = (data.models || []).filter(function (m) { return m.visibility === 'list'; })
+    .map(function (m) { return { id: m.slug, name: m.display_name || m.slug }; });
+  cache.put('chatgpt-models', JSON.stringify(list), 3600);
+  return list;
+}
+
+function openaiKeyModels_() {
+  var res = UrlFetchApp.fetch(OPENAI_API + '/models', { headers: { Authorization: 'Bearer ' + props_().getProperty('OPENAI_API_KEY') }, muteHttpExceptions: true });
+  var data = parse_(res.getContentText()) || {};
+  if (res.getResponseCode() !== 200) throw new Error(openaiError_(res.getResponseCode(), data, 'openai'));
+  return (data.data || []).map(function (m) { return m.id; })
+    .filter(function (id) { return /^(gpt-|o\d)/.test(id) && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct)/.test(id); })
+    .sort().reverse().map(function (id) { return { id: id, name: id }; });
+}
+
+// ---- app-facing actions
+
+function aiStatus_() {
+  var c = chatgptCreds_();
+  var provider = aiProvider_();
+  var out = {
+    provider: provider,
+    providers: aiProviders_(),
+    chatgpt: { connected: !!c.refresh_token, plan: !!c.plan, email: c.email || '', registered: !!c.client_id, model: props_().getProperty('AI_MODEL_CHATGPT') || '' },
+    model: '',
+    usageUrl: USAGE_URL,
+  };
+  try { if (provider) out.model = modelFor_(provider); } catch (e) { out.modelError = String(e.message || e); }
+  return out;
+}
+
+function aiModels_(req) {
+  var provider = req.provider || aiProvider_();
+  if (provider === 'chatgpt') return { provider: provider, models: chatgptModels_(), selected: modelFor_('chatgpt') };
+  if (provider === 'openai') return { provider: provider, models: openaiKeyModels_(), selected: modelFor_('openai') };
+  return { provider: provider, models: [], selected: provider ? modelFor_(provider) : '' };
+}
+
+function aiSetModel_(req) {
+  var key = req.provider === 'chatgpt' ? 'AI_MODEL_CHATGPT' : req.provider === 'openai' ? 'AI_MODEL_OPENAI' : null;
+  if (!key) throw new Error('Unknown provider');
+  if (req.model) props_().setProperty(key, String(req.model)); else props_().deleteProperty(key);
+  return { model: modelFor_(req.provider) };
+}
+
+// ---- model calls
+
+// Readable message for an OpenAI error, including ChatGPT-plan specific codes.
+function openaiError_(status, data, provider) {
+  var e = (data && data.error) || {};
+  var code = e.code || '';
+  var plan = provider === 'chatgpt';
+  var msgs = {
+    subscription_sharing_usage_limit_exceeded: 'You have reached your ChatGPT usage limit for this app. Check ' + USAGE_URL,
+    subscription_sharing_user_not_eligible: 'This ChatGPT account or workspace can\'t use its plan in other apps (Plus or Pro is required).',
+    subscription_sharing_usage_unavailable: 'ChatGPT couldn\'t check your plan usage right now. Try again in a minute.',
+    subscription_sharing_user_unavailable: 'ChatGPT is temporarily unavailable. Try again in a minute.',
+    subscription_sharing_invalid_user: 'ChatGPT didn\'t accept this sign-in. Sign in again from Settings → AI.',
+    subscription_sharing_unsupported_capability: 'This ChatGPT model doesn\'t support part of the request (' + (e.param || 'unknown') + '). Pick another model in Settings → AI.',
+  };
+  if (msgs[code]) return msgs[code];
+  if (status === 401) return plan ? 'ChatGPT didn\'t accept this sign-in. Sign in again from Settings → AI.' : 'Your OpenAI API key was rejected. Check OPENAI_API_KEY in the Google script.';
+  if (status === 429) return plan ? 'ChatGPT usage limit reached. Check ' + USAGE_URL : 'OpenAI rate limit or quota reached. Try again shortly, or check your API billing.';
+  if (status === 403 && plan) return 'ChatGPT plan usage was refused (' + (code || (data && data.detail) || 'permission') + ').';
+  if (status === 503) return 'The AI service is busy or unavailable. Try again in a minute.';
+  return (e.message || (data && data.detail) || ('AI error ' + status)) + (code ? ' [' + code + ']' : '');
+}
+
+// Calls the Responses API (stream: true, store: false — required for ChatGPT plan usage) and returns
+// the parsed JSON object that the model produced for `schema`.
+function openaiJson_(provider, instructions, content, schemaName, schema) {
+  var model = modelFor_(provider);
+  var body = {
+    model: model,
+    instructions: instructions,
+    input: [{ role: 'user', content: content }],
+    text: { format: { type: 'json_schema', name: schemaName, schema: schema, strict: true } },
+    reasoning: { effort: 'low' },
+    store: false,
+    stream: true,
+  };
+  for (var attempt = 0; attempt < 3; attempt++) {
+    var token = provider === 'chatgpt' ? chatgptAccessToken_(attempt > 0 && body._retryAuth) : props_().getProperty('OPENAI_API_KEY');
+    var res = UrlFetchApp.fetch(OPENAI_API + '/responses', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+      payload: JSON.stringify(body, function (k, v) { return k === '_retryAuth' ? undefined : v; }),
+    });
+    var status = res.getResponseCode();
+    var text = res.getContentText();
+    if (status !== 200) {
+      var data = parse_(text) || {};
+      var param = data.error && data.error.param;
+      // Models without reasoning settings reject the field: drop it and retry once.
+      if (status === 400 && body.reasoning && /reasoning/.test(String(param || (data.error && data.error.message) || ''))) { delete body.reasoning; continue; }
+      if (status === 401 && provider === 'chatgpt' && !body._retryAuth) { body._retryAuth = true; continue; }
+      throw new Error(openaiError_(status, data, provider));
+    }
+    return { json: parseStream_(text, provider), model: model };
+  }
+  throw new Error('The AI request failed. Please try again.');
+}
+
+// Reads a Responses server-sent-event stream that UrlFetchApp delivered in one piece.
+function parseStream_(text, provider) {
+  var out = '', completed = null;
+  text.split('\n').forEach(function (line) {
+    if (line.indexOf('data:') !== 0) return;
+    var ev = parse_(line.slice(5).trim());
+    if (!ev) return;
+    if (ev.type === 'response.output_text.delta') out += ev.delta || '';
+    else if (ev.type === 'response.completed') completed = ev.response || {};
+    else if (ev.type === 'response.failed') throw new Error(openaiError_(0, { error: (ev.response && ev.response.error) || {} }, provider));
+    else if (ev.type === 'response.incomplete') throw new Error('The AI reply was cut off (' + ((ev.response && ev.response.incomplete_details && ev.response.incomplete_details.reason) || 'incomplete') + '). Please try again.');
+    else if (ev.type === 'error') throw new Error(openaiError_(0, { error: ev.error || ev }, provider));
+  });
+  if (!completed) throw new Error('The AI reply ended early. Please try again.');
+  if (!out && completed.output) {
+    completed.output.forEach(function (item) {
+      (item.content || []).forEach(function (c) { if (c.type === 'output_text') out += c.text; });
+    });
+  }
+  var json = parse_(out);
+  if (!json) throw new Error('Could not read the AI reply. Please try again.');
+  return json;
+}
+
+function claudeJson_(system, content, schema) {
+  var key = props_().getProperty('ANTHROPIC_API_KEY');
+  var model = modelFor_('claude');
+  var body = {
+    model: model, max_tokens: 8000, system: system,
+    messages: [{ role: 'user', content: content }],
+    output_config: { format: { type: 'json_schema', schema: schema } },
+  };
+  var headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+  if (!/haiku/.test(model)) body.output_config.effort = 'low';
+  if (model === 'claude-opus-5' || model === 'claude-fable-5-1') {
+    body.fallbacks = 'default';
+    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+  }
+  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', headers: headers,
+    payload: JSON.stringify(body), muteHttpExceptions: true,
+  });
+  var code = res.getResponseCode();
+  var data = parse_(res.getContentText());
+  if (code !== 200) {
+    var msg = (data && data.error && data.error.message) || ('Claude API error ' + code);
+    if (code === 401) msg = 'Your Claude API key was rejected. Check ANTHROPIC_API_KEY in the Google script.';
+    if (code === 429 || code === 529) msg = 'Claude is busy right now. Try again in a minute.';
+    throw new Error(msg);
+  }
+  if (data.stop_reason === 'refusal') throw new Error('Claude declined this one. Try rewording your notes.');
+  if (data.stop_reason === 'max_tokens') throw new Error('The AI reply was cut off. Please try again.');
+  var text = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+  var json = parse_(text);
+  if (!json) throw new Error('Could not read the AI reply. Please try again.');
+  return { json: json, model: data.model };
+}
+
+// One structured call through whichever provider is active. `images`: [{ label, mime, data }].
+function aiJson_(system, prompt, images, schemaName, schema) {
+  var provider = aiProvider_();
+  if (!provider) throw new Error('AI is off. Sign in with ChatGPT in Settings → AI, or add an API key to the Google script.');
+  var content = [];
+  (images || []).forEach(function (img) {
+    if (provider === 'claude') {
+      content.push({ type: 'text', text: img.label + ':' });
+      content.push({ type: 'image', source: { type: 'base64', media_type: img.mime || 'image/jpeg', data: img.data } });
+    } else {
+      content.push({ type: 'input_text', text: img.label + ':' });
+      content.push({ type: 'input_image', image_url: 'data:' + (img.mime || 'image/jpeg') + ';base64,' + img.data, detail: 'auto' });
+    }
+  });
+  content.push(provider === 'claude' ? { type: 'text', text: prompt } : { type: 'input_text', text: prompt });
+  var r = provider === 'claude' ? claudeJson_(system, content, schema) : openaiJson_(provider, system, content, schemaName, schema);
+  return { json: r.json, provider: provider, model: r.model };
+}
+
+// ---- "Snap and let AI decide": classify the photos and write the whole post
+
+var ANALYZE_SYSTEM = [
+  'You are the social media designer and copywriter for a licensed electrical contractor, and you think like a master electrician.',
+  'The owner snaps job-site photos on a phone; you decide what kind of post they make and write every word on it.',
+  '',
+  'Post kinds and the template to use:',
+  '- hazard: unsafe or non-code-compliant electrical work (open or unboxed splices, missing covers or knockouts, exposed or damaged wiring,',
+  '  scorched/melted parts, double taps, wrong breaker or wire size when clearly visible, cheater/adapter plugs, improper grounding,',
+  '  deteriorated service-entrance cable, corroded meters or panels, DIY hacks, overloaded strips). Template "rs-hazard" when the photos',
+  '  show 2-3 different problems (give each photo a 1-3 word label like "OPEN SPLICE" and a one-sentence caption), plus 3-4 risks,',
+  '  3-4 solutions and a callout. Template "rs-watch" when the photos show one problem (labels "REAL PHOTO"; title "Watch out",',
+  '  subtitle "If you see this", a 2-3 sentence description of what is wrong, 3-4 risks, callout). Headline "Hazard Spotlight",',
+  '  kicker "See it. Know it. Stay safe."',
+  '- before_after: the same area before and after the work. Template "rs-split". Roles "before" and "after".',
+  '- project: finished work with no before photo. Template "rs-project": the best wide shot is "main", a close-up is "detail".',
+  '- in_progress: work underway (rough-in, trenching, a panel half done). Template "rs-project"; the signoff looks ahead,',
+  '  e.g. "Looking forward to the trim out!"',
+  '- review: a screenshot or photo of a customer review (Google, Facebook, Yelp, Nextdoor, a text message). Template "rs-review",',
+  '  headline "Customer Review", kicker like "5-Star Google Review". Copy the review words exactly (shorten only by cutting whole',
+  '  sentences, to under 320 characters); the reviewer as first name plus last initial; stars as shown (default 5); source.',
+  '- other: anything else electrical worth posting; use "rs-project".',
+  'Headlines for project, in_progress and before_after: "Project Spotlight" (or "Before & After" for before_after if it reads better).',
+  '',
+  'Photos are numbered in the order they were uploaded. Return one entry per photo in "photos", ordered the way they should appear',
+  '(most important first), each with its number n and a role: before, after, main, detail, hazard (a hazard photo to show),',
+  'review (a review screenshot) or skip (blurry, duplicate or off-topic; it stays attached to the post but is not shown).',
+  'Hazard posts show at most 3 photos; mark the strongest ones "hazard" and the rest "detail".',
+  '',
+  'Writing rules:',
+  '- Only state what is visible or in the owner\'s notes. Never invent brands, amperages, prices, timelines, permits, warranties or',
+  '  quotes. Do not cite NEC article numbers. Explain hazards in plain words a homeowner understands.',
+  '- title: 2-5 words, printed huge in capitals. subtitle: 3-7 words, printed under it in the accent color (location-free).',
+  '- description: 1-3 sentences, under 260 characters. signoff: optional upbeat script line under 40 characters, or "".',
+  '- labels: 1-3 words. captions: one sentence under 110 characters. risks and solutions: each under 70 characters.',
+  '- callout: under 70 characters, e.g. "If you see these issues, call a qualified electrician."',
+  '- Never include street addresses, house numbers, license plates or customers\' full names. Never mention AI.',
+  '- caption: a 2-4 short paragraph Instagram/Facebook caption with up to 3 emojis, ending with an invitation to reach out.',
+  '  No phone number, website or hashtags (the app adds them). hashtags: 8-12, lowercase, starting with #.',
+  '- Use "" or [] for fields that do not apply to the chosen kind. The owner\'s notes override what the photos suggest.',
+].join('\n');
+
+// How many photos each layout needs and can show: [min, max].
+var TEMPLATE_PHOTOS = { 'rs-hazard': [1, 3], 'rs-watch': [1, 2], 'rs-project': [1, 2], 'rs-split': [2, 2], 'rs-review': [0, 1] };
+
+var ANALYZE_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['kind', 'template', 'headline', 'kicker', 'title', 'subtitle', 'description', 'signoff', 'category', 'photos', 'risks', 'solutions', 'callout', 'review', 'caption', 'hashtags'],
+  properties: {
+    kind: { type: 'string', enum: ['hazard', 'before_after', 'project', 'in_progress', 'review', 'other'] },
+    template: { type: 'string', enum: ['rs-hazard', 'rs-watch', 'rs-project', 'rs-split', 'rs-review'] },
+    headline: { type: 'string' },
+    kicker: { type: 'string' },
+    title: { type: 'string' },
+    subtitle: { type: 'string' },
+    description: { type: 'string' },
+    signoff: { type: 'string' },
+    category: { type: 'string' },
+    photos: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['n', 'role', 'label', 'caption'],
+        properties: {
+          n: { type: 'integer' },
+          role: { type: 'string', enum: ['before', 'after', 'main', 'detail', 'hazard', 'review', 'skip'] },
+          label: { type: 'string' },
+          caption: { type: 'string' },
+        },
+      },
+    },
+    risks: { type: 'array', items: { type: 'string' } },
+    solutions: { type: 'array', items: { type: 'string' } },
+    callout: { type: 'string' },
+    review: {
+      type: 'object', additionalProperties: false, required: ['text', 'name', 'stars', 'source'],
+      properties: { text: { type: 'string' }, name: { type: 'string' }, stars: { type: 'integer' }, source: { type: 'string' } },
+    },
+    caption: { type: 'string' },
+    hashtags: { type: 'array', items: { type: 'string' } },
+  },
+};
+
+function aiAnalyze_(req) {
+  var c = req.client || {}, p = req.project || {};
+  var images = (req.images || []).slice(0, 8).map(function (img, i) {
+    return { label: 'Photo ' + (i + 1), mime: img.mime || 'image/jpeg', data: img.data };
+  });
+  if (!images.length && !req.notes) throw new Error('Add at least one photo.');
+  var lines = ['Business: ' + (c.name || 'a local electrical contractor') + (c.serviceArea ? ', serving ' + c.serviceArea : '')];
+  if (p.location) lines.push('Job town: ' + p.location + ' (you may mention the town, never an address)');
+  if (req.kind) lines.push('The owner says this is a "' + req.kind + '" post.');
+  lines.push('Owner\'s notes: ' + (req.notes || '(none: rely on the photos)'));
+  var n = images.length;
+  var allowed = Object.keys(TEMPLATE_PHOTOS).filter(function (t) { return n === 0 || TEMPLATE_PHOTOS[t][0] <= n; });
+  lines.push('Number of photos: ' + n);
+  if (n === 1) {
+    lines.push('There is exactly ONE photo, so only one-photo layouts are possible: ' + allowed.join(', ') + '. Never "rs-split".',
+      'If the one photo is itself a before/after collage, or the owner calls it before & after, use kind "before_after" with',
+      'template "rs-project" and role "main". If it shows several hazards, "rs-hazard" with one photo is fine.');
+  } else if (n > 1) {
+    lines.push('There are ' + n + ' photos. Prefer a layout that shows as many of the useful ones as possible',
+      '(rs-hazard shows up to 3, rs-watch 2, rs-split 2, rs-project 2: a main photo and an inset). Use rs-review only for a review.');
+  }
+  lines.push('Allowed templates: ' + allowed.join(', ') + '.');
+  lines.push('', 'Decide the post kind and template, assign every photo, and write the post.');
+  var schema = JSON.parse(JSON.stringify(ANALYZE_SCHEMA));
+  schema.properties.template.enum = allowed;
+  var r = aiJson_(ANALYZE_SYSTEM, lines.join('\n'), images, 'spotlight_post', schema);
+  if (allowed.indexOf(r.json.template) < 0) r.json.template = 'rs-project';
+  return { result: r.json, provider: r.provider, model: r.model };
+}
+
+// ---- legacy "Write it with AI" (title, description, caption from notes)
 
 var AI_SYSTEM = [
   'You write social media copy for home-service contractors — electricians, plumbers, HVAC techs, roofers,',
@@ -188,10 +712,6 @@ var AI_SCHEMA = {
   additionalProperties: false,
 };
 
-function aiEnabled_() {
-  return !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
-}
-
 function aiPrompt_(req) {
   var c = req.client || {}, p = req.project || {};
   var lines = [
@@ -213,63 +733,18 @@ function aiPrompt_(req) {
   return lines.join('\n');
 }
 
-// Writes a title, description, caption and hashtags from a few words of notes and (optionally) the photos.
 function aiWrite_(req) {
-  var props = PropertiesService.getScriptProperties();
-  var key = props.getProperty('ANTHROPIC_API_KEY');
-  if (!key) throw new Error('AI writing is off. Add your Claude API key (ANTHROPIC_API_KEY) to the Google script — see the setup guide.');
-  var model = props.getProperty('CLAUDE_MODEL') || AI_DEFAULT_MODEL;
-
-  var content = [];
-  (req.images || []).slice(0, 2).forEach(function (img) {
-    content.push({ type: 'text', text: (img.label || 'Job') + ' photo:' });
-    content.push({ type: 'image', source: { type: 'base64', media_type: img.mime || 'image/jpeg', data: img.data } });
-  });
-  content.push({ type: 'text', text: aiPrompt_(req) });
-
-  var body = {
-    model: model,
-    max_tokens: 8000,
-    system: AI_SYSTEM,
-    messages: [{ role: 'user', content: content }],
-    output_config: { format: { type: 'json_schema', schema: AI_SCHEMA } },
-  };
-  var headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
-  // Short copy doesn't need deep reasoning: low effort keeps it fast and cheap (Haiku doesn't take effort).
-  if (!/haiku/.test(model)) body.output_config.effort = 'low';
-  // If the model declines, let the API retry on its recommended fallback model instead of failing.
-  if (model === 'claude-opus-5' || model === 'claude-fable-5-1') {
-    body.fallbacks = 'default';
-    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
-  }
-
-  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
-    method: 'post', contentType: 'application/json', headers: headers,
-    payload: JSON.stringify(body), muteHttpExceptions: true,
-  });
-  var code = res.getResponseCode();
-  var data = parse_(res.getContentText());
-  if (code !== 200) {
-    var msg = (data && data.error && data.error.message) || ('Claude API error ' + code);
-    if (code === 401) msg = 'Your Claude API key was rejected. Check ANTHROPIC_API_KEY in the Google script.';
-    if (code === 429 || code === 529) msg = 'Claude is busy right now. Try again in a minute.';
-    throw new Error(msg);
-  }
-  if (data.stop_reason === 'refusal') throw new Error('Claude declined to write this one. Try rewording your notes.');
-  if (data.stop_reason === 'max_tokens') throw new Error('The AI reply was cut off. Please try again.');
-  var text = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
-  var copy = parse_(text);
-  if (!copy) throw new Error('Could not read the AI reply. Please try again.');
-  return { copy: copy, model: data.model };
+  var images = (req.images || []).slice(0, 2).map(function (img) { return { label: (img.label || 'Job') + ' photo', mime: img.mime, data: img.data }; });
+  var r = aiJson_(AI_SYSTEM, aiPrompt_(req), images, 'post_copy', AI_SCHEMA);
+  return { copy: r.json, model: r.model, provider: r.provider };
 }
 
-/** Run this once from the editor after adding ANTHROPIC_API_KEY to check AI writing works. */
+/** Run this once from the editor after setting up a provider to check AI works. */
 function testAi() {
-  var out = aiWrite_({
-    notes: 'swapped old 100 amp fuse box for a 200 amp breaker panel, added whole-house surge protector',
-    tone: 'friendly',
-    client: { name: 'Test Electric', trade: 'Electrical', serviceArea: 'Chester County, PA' },
-    project: { location: 'West Chester, PA' },
+  var out = aiAnalyze_({
+    notes: 'found an open splice in an attic and a junction box with no cover, homeowner wants it fixed',
+    client: { name: 'Test Electric', serviceArea: 'Lancaster County, PA' },
+    project: { location: 'Lancaster, PA' },
   });
   Logger.log(JSON.stringify(out, null, 2));
 }

@@ -2,8 +2,8 @@
 import { $, toast } from './ui.js';
 import { icon } from './icons.js';
 import { migrateLegacy } from './migrate.js';
-import { state, loadAll, saveClient } from './store.js';
-import { newProject, newClient } from './presets.js';
+import { state, defaultClientId } from './store.js';
+import { newProject } from './presets.js';
 import { registerServiceWorker } from './pwa.js';
 import { startAutoSync } from './sync.js';
 import { homeView } from './views/home.js';
@@ -49,18 +49,7 @@ function route() {
 
 // Creates an unsaved project and opens it; it is stored on the first real edit.
 async function newProjectRoute(root, query) {
-  await loadAll();
-  const want = new URLSearchParams(query).get('client');
-  let clientId = state.clients.some((c) => c.id === want) ? want : null;
-  if (!clientId) {
-    const recent = [...state.projects].sort((a, b) => b.updated - a.updated)[0];
-    clientId = recent?.clientId || state.clients[0]?.id || null;
-  }
-  if (!clientId) {
-    const c = newClient({ name: 'My Business' });
-    await saveClient(c);
-    clientId = c.id;
-  }
+  const clientId = await defaultClientId(new URLSearchParams(query).get('client'));
   state.pendingProject = newProject({ clientId });
   location.replace('#/p/' + state.pendingProject.id);
 }

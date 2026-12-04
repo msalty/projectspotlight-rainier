@@ -1,7 +1,26 @@
-# Project Spotlight
+# Rainier Spotlight
 
-A mobile-first, installable web app (PWA) for contractors — electricians, plumbers, HVAC, roofers,
-remodelers — to turn finished jobs into branded before & after social posts in about a minute.
+A Rainier Electric edition of Project Spotlight: a mobile-first, installable web app (PWA) that turns job
+photos into branded marketing posts for [Rainier Electric](https://www.rainierelectricpa.com).
+
+**Snap it, AI builds the post.** Take or pick one or more photos. AI looks at them, decides what they show
+(an electrical hazard or code violation, a before & after, a finished job, work in progress, or a
+photo/screenshot of a customer review) and writes everything on the graphic: headline, title, photo
+tags, risks, fixes, call-out, caption and hashtags. The AI runs on the owner's **ChatGPT plan** via
+Sign in with ChatGPT (or an OpenAI / Claude API key) through the Google script. Photos are never
+altered; the design comes from the Rainier house templates.
+
+### Rainier house templates
+
+- **Hazard Spotlight**: up to three tagged photos (red ✕ label + caption), a red *The Risks* box, a
+  green *The Solution* box and a yellow call-out.
+- **Hazard: Watch Out**: "If you see this" layout with *Real photo* tags, *Potential risks* and a red call-out.
+- **Project Spotlight**: big main photo with a framed inset, title, subtitle, description and sign-off.
+- **Rainier Before & After** and **Customer Review**.
+
+All share the blue-and-yellow frame: RAINIER/ELECTRIC wordmark with the R-bolt logo, the two-line italic
+title, the *Quality Work Brighter Tomorrows* corner tag, the four footer promises and the
+*Powering What Matters* script slogan (all editable on the Brand screen), at every output size.
 
 ## Features
 
@@ -31,9 +50,10 @@ remodelers — to turn finished jobs into branded before & after social posts in
 - **Google Sync** — projects and clients in a Google Sheet, photos and logos in Google Drive, so the
   app works across all your devices. Runs on a free Apps Script in your own Google account; see
   [google/README.md](google/README.md) for the 5-minute setup. Finished graphics can be saved to Drive too.
-- **Write it with AI** — a few words about the job (plus, optionally, the photos) become a title,
-  description, category, caption and hashtags, written by Claude through your Google script so the
-  API key never reaches the phone. One tap to undo.
+- **AI builds the post** — from the photos (plus optional notes) AI picks the post type and layout,
+  assigns photos to slots and writes every field. It uses the owner's ChatGPT plan (Sign in with
+  ChatGPT, one-time setup in Settings → AI) or an OpenAI / Claude API key, all through the Google script
+  so nothing secret is stored on the phone. One tap to undo; everything stays editable.
 - **Location from photos or GPS** — GPS data in an uploaded photo, or the phone's current position,
   fills in "Town, ST" automatically (never a street address; coordinates are rounded to ~1 km).
 - **Backup / restore** of everything to a single JSON file (Settings).
@@ -63,7 +83,9 @@ Then open `http://localhost:8080`. There is no build step.
 | `js/sync.js` | Two-way Google Sheets/Drive sync (last write wins, deletions as tombstones) |
 | `js/video.js` | Video maker: animation styles and MP4 encoding |
 | `js/location.js` | Photo EXIF / GPS location and place-name lookup |
-| `google/Code.gs` | Apps Script backend to paste into a Google Sheet (sync, AI writing, geocoding) |
+| `google/Code.gs` | Apps Script backend to paste into a Google Sheet (sync, AI + Sign in with ChatGPT, geocoding) |
+| `js/ai.js` | Photo analysis request, mapping the AI result onto a post, and the browser half of Sign in with ChatGPT |
+| `js/newpost.js` | "New post" flow: take or choose photos, then open the editor with AI running |
 | `sw.js` | Offline cache (network-first for app code, cache-first for fonts/icons) |
 | `fonts/`, `vendor/`, `js/icons-data.js` | Self-hosted fonts, QR code library (MIT), exifr EXIF reader (MIT), mp4-muxer (MIT), Lucide icons (ISC) |
 

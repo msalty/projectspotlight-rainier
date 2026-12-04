@@ -1,5 +1,5 @@
 // Service worker registration and the install prompt (Android/desktop Chrome).
-export const VERSION = '5.5.1';
+export const VERSION = '6.1.0';
 
 let deferred = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; });

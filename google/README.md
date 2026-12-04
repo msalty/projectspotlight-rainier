@@ -53,28 +53,56 @@ The first sync uploads everything on that device. Other devices download it when
 After that, changes sync automatically: a few seconds after you edit, when the app opens, and when
 the device comes back online. The cloud button on the Projects screen syncs on demand.
 
-## 5. Optional: turn on AI writing
+## 5. Turn on AI (ChatGPT plan, or an API key)
 
-The **Write it with AI** card in the project editor (Details tab) turns a few words like *"swapped
-fuse box for 200A panel, added surge protector"* into a title, description, category, caption and
-hashtags. It can also look at your before/after photos. It uses Claude, Anthropic's AI model,
-through your script, so the API key stays in your Google account and never goes to the phone.
+AI looks at the photos you snap and builds the whole post: what kind of post it is (hazard / code
+violation, before & after, finished job, work in progress, customer review), the layout, headline,
+title, photo tags, risks, fixes, call-out, caption and hashtags. **It never edits your photos.**
+The AI runs through your Google script, so tokens and keys stay in your Google account and never
+reach the phone. Pick **one** of these.
 
-1. Create an API key at [console.anthropic.com](https://console.anthropic.com) (Settings → API keys)
-   and add a little credit under Billing.
-2. In the Apps Script editor open **Project Settings** (gear icon) → **Script Properties** →
-   **Add script property**:
-   - Property: `ANTHROPIC_API_KEY`
-   - Value: your key (starts with `sk-ant-`)
-3. Back in the editor, pick **`testAi`** in the function drop-down and click **Run**. Google asks for one
-   more permission ("Connect to an external service"). Allow it. The execution log should show a
-   sample title, description and caption.
+### Option A: your ChatGPT plan (Sign in with ChatGPT)
 
-That's it. The app picks it up the next time it syncs.
+Requests use the usage included in the owner's ChatGPT Plus / Pro plan. Nothing is billed by this app.
 
-**Cost.** You pay Anthropic directly for what you use. The default model, `claude-opus-5`, costs
-roughly 3–5 cents per "Write" with two photos attached. To trade some quality for about a fifth
-of the price, add a second Script Property, `CLAUDE_MODEL` = `claude-haiku-4-5`.
+1. Make sure you ran **`setup`** after pasting this version of `Code.gs`, and allowed the
+   permissions it asks for ("Connect to an external service" and "Run when you're not present",
+   which is a weekly job that keeps the sign-in fresh).
+2. In the app open **Settings → AI → Continue with ChatGPT**. This is easiest on a computer.
+3. Sign in to ChatGPT and approve. Make sure **"Use ChatGPT plan"** is allowed.
+4. The browser then lands on a page that **won't load**, with an address starting with
+   `http://127.0.0.1:1455/auth/callback?code=…`. That is expected. Copy the whole address from the
+   address bar, paste it into the app, and tap **Finish sign-in**.
+
+Done. Every device connected to the same script now has AI. Settings → AI shows the account, lets you
+pick the model, links to **Manage usage** in ChatGPT, and has **Sign out**, which revokes the sign-in.
+
+Notes:
+- ChatGPT plan usage covers text and image *understanding*. It does not generate images, so the graphics
+  are drawn by the app's templates around your real photos.
+- This uses OpenAI's self-serve [ChatGPT plan sharing for open-source and self-hosted apps](https://developers.openai.com/siwc/token-sharing-open-source),
+  where the owner runs their own copy and signs in with their own account. To offer it to other people
+  as a hosted product, [request an OAuth client](https://developers.openai.com/siwc/request-client-id) from OpenAI.
+
+### Option B: an API key
+
+In the Apps Script editor open **Project Settings** (gear icon) → **Script Properties** →
+**Add script property**, then add one of:
+
+| Property | Value | Billing |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | an OpenAI API key (`sk-…`) from platform.openai.com | pay-as-you-go to OpenAI |
+| `ANTHROPIC_API_KEY` | a Claude API key (`sk-ant-…`) from console.anthropic.com | pay-as-you-go to Anthropic |
+
+Then pick **`testAi`** in the function drop-down and click **Run**. The execution log should show a
+sample result.
+
+### Which one is used, and models
+
+The script uses the ChatGPT plan when signed in, then `OPENAI_API_KEY`, then `ANTHROPIC_API_KEY`.
+To force one, add `AI_PROVIDER` = `chatgpt`, `openai` or `claude`. Optional model overrides:
+`AI_MODEL_CHATGPT` (also settable in the app), `AI_MODEL_OPENAI` (default `gpt-5-mini`) and
+`CLAUDE_MODEL` (default `claude-opus-5`).
 
 **Location lookups** ("Here" button, or GPS data in a photo) use Google's geocoder through the same
 script. Without Google Sync the app falls back to OpenStreetMap. Only the town and state are used.
@@ -92,7 +120,7 @@ script. Without Google Sync the app falls back to OpenStreetMap. Only the town a
 
 ## Updating the script later
 
-When a new version of `Code.gs` is released (for example, the one that added AI writing):
+When a new version of `Code.gs` is released (for example, the one that added Sign in with ChatGPT):
 
 1. Replace the code in the editor with the new `Code.gs` and save.
 2. Run **`setup`** once more (safe to repeat: it keeps your key and data), and allow any new permissions.
@@ -103,7 +131,7 @@ code keeps running.
 
 ## Security
 
-- Keep the URL and secret key private. Together they give access to your Project Spotlight data.
+- Keep the URL and secret key private. Together they give access to your Rainier Spotlight data and AI.
 - To change the key, run **`resetSecretKey`** in the Apps Script editor, then reconnect each device
   with the new key.
 - To stop syncing entirely, delete the deployment (**Deploy → Manage deployments → Archive**).
@@ -116,6 +144,10 @@ code keeps running.
 | *Unexpected reply from Google* | The deployment's access must be **Anyone**, and the URL must end in `/exec`, not `/dev`. |
 | *Could not reach Google* | Check the URL and your connection. |
 | Changes don't appear on another device | Tap the cloud button on the Projects screen, or **Sync now** in Settings. |
-| *Add your Claude API key to the Google script* | Add `ANTHROPIC_API_KEY` (step 5), then deploy a new version if you just updated the code. |
+| *AI is off. Sign in with ChatGPT…* | Follow step 5, then deploy a new version if you just updated the code. |
+| *That address is from a different sign-in attempt* | Tap **Continue with ChatGPT** again and paste the address from that newest sign-in. |
+| *Signed in, but ChatGPT plan use wasn't allowed* | Continue with ChatGPT again and allow **Use ChatGPT plan**. |
+| *Your ChatGPT sign-in has expired or was disconnected* | Sign in again from Settings → AI. This happens if the app was disconnected in ChatGPT settings, or the weekly refresh job wasn't allowed (run `setup` again). |
+| *You have reached your ChatGPT usage limit for this app* | Wait for the limit to reset, or check **Manage usage**. |
 | *Your Claude API key was rejected* | Re-copy the key from console.anthropic.com. Check your account has credit. |
 | *Claude is busy right now* | Wait a minute and try again. |
