@@ -5,7 +5,7 @@ import { $, $$, esc, chrome, sheet, confirmSheet, toast, pickFile, debounce } fr
 import { icon } from '../icons.js';
 import { state, loadAll, saveClient, deleteClient, saveProject, brandLabel, rainierClient } from '../store.js';
 import { render } from '../render.js';
-import { TRADES, tradeById, BADGES, FONT_STYLES, THEMES, ELEMENT_SIZES, themeFor, newClient, newProject, RAINIER_BRAND, RAINIER_PILLARS } from '../presets.js';
+import { TRADES, tradeById, BADGES, FONT_STYLES, THEMES, ELEMENT_SIZES, themeFor, newClient, newProject, RAINIER_BRAND, RAINIER_PILLARS, RAINIER_LOGOS } from '../presets.js';
 import { prepareImage, imageFor } from '../images.js';
 import { db } from '../db.js';
 import { mountSyncButton } from './syncbutton.js';
@@ -123,6 +123,10 @@ export async function brandView(root, id, query, opts = {}) {
             <button class="btn text sm" id="logoRemove">Remove</button>
             <label class="switch-row compact"><span>White background</span><input type="checkbox" role="switch" id="logoChip"></label>
           </div>
+        </div>
+        <p class="muted small logo-lib-h">Or pick a Rainier Electric logo:</p>
+        <div class="logo-lib" id="logoLib">
+          ${RAINIER_LOGOS.map((l) => `<button class="logo-lib-item ${l.light ? 'light' : ''}" data-logo-file="${esc(l.file)}" title="${esc(l.name)}"><img src="./icons/logos/${esc(l.file)}" alt="" loading="lazy"><span>${esc(l.name)}</span></button>`).join('')}
         </div>
         <div class="size-row"><span>Logo size</span>${sizeSeg('logo', c.logoSize)}</div>
 
@@ -280,6 +284,15 @@ export async function brandView(root, id, query, opts = {}) {
       renderLogo(); changed();
     } catch (e) { toast(e.message); }
   };
+  $$('[data-logo-file]', root).forEach((b) => b.onclick = async () => {
+    try {
+      const res = await fetch('./icons/logos/' + b.dataset.logoFile);
+      if (!res.ok) throw new Error('Couldn’t load that logo (' + res.status + ').');
+      c.logo = await db.putBlob(await res.blob());
+      c.logoChip = false; // transparent logos sit straight on the graphic
+      renderLogo(); changed();
+    } catch (e) { toast(/fetch/i.test(e.message) ? 'Connect to the internet to add this logo.' : e.message); }
+  });
   $('#logoRemove', root).onclick = () => { c.logo = null; renderLogo(); changed(); };
   $('#logoChip', root).onchange = (e) => { c.logoChip = e.target.checked; renderLogo(); changed(); };
 

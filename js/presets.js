@@ -105,6 +105,11 @@ export const ELEMENT_SIZES = {
 // Color themes — independent of trade. `primary` is the background, `accent` the highlight.
 export const THEMES = [
   { id: 'rainier', name: 'Rainier Blue & Yellow', primary: '#0b3d91', accent: '#ffcc00' },
+  // Sampled from Rainier Electric's own logo and posts.
+  { id: 'rainier-logo', name: 'Rainier Logo Blue', primary: '#0d66c6', accent: '#fbd307' },
+  { id: 'rainier-spotlight', name: 'Rainier Spotlight Navy', primary: '#012a57', accent: '#fcd32a' },
+  { id: 'rainier-storm', name: 'Rainier Storm Night', primary: '#031b3e', accent: '#f6be09' },
+  { id: 'rainier-summer', name: 'Rainier Summer Blue', primary: '#16659e', accent: '#f7da18' },
   { id: 'navy-gold', name: 'Navy & Gold', primary: '#102a43', accent: '#f4c430' },
   { id: 'charcoal-yellow', name: 'Charcoal & Yellow', primary: '#111827', accent: '#facc15' },
   { id: 'ocean', name: 'Ocean Blue', primary: '#0b3a67', accent: '#38bdf8' },
@@ -121,6 +126,20 @@ export const THEMES = [
   { id: 'white-red', name: 'Clean White & Red', primary: '#ffffff', accent: '#dc2626' },
   { id: 'white-blue', name: 'Clean White & Blue', primary: '#ffffff', accent: '#1d4ed8' },
 ];
+// Rainier Electric logos with transparent backgrounds, in icons/logos/. `light` ones are drawn in
+// navy for light backgrounds; the rest are white and yellow for dark or blue backgrounds.
+export const RAINIER_LOGOS = [
+  { file: 'rainier-badge.png', name: 'Full logo' },
+  { file: 'rainier-wordmark.png', name: 'Wordmark' },
+  { file: 'rainier-wordmark-navy.png', name: 'Wordmark, navy', light: true },
+  { file: 'rainier-mark.png', name: 'Bolt R' },
+  { file: 'rainier-mark-navy.png', name: 'Bolt R, navy', light: true },
+  { file: 'rainier-mountain-white.png', name: 'Mountain' },
+  { file: 'rainier-mountain-navy.png', name: 'Mountain, navy', light: true },
+  { file: 'rainier-arch.png', name: 'Arch badge' },
+  { file: 'rainier-arch-navy.png', name: 'Arch badge, navy', light: true },
+];
+
 // Rainier Electric house style: the brand this edition of the app is built for.
 export const RAINIER_PILLARS = ['Residential & Commercial', 'Safe & Code Compliant', 'Reliable Service', 'Powering What Matters'];
 export const RAINIER_BRAND = {
