@@ -4,7 +4,7 @@
 // app's directory and we only ever read from, or delete, our own caches.
 const SCOPE = new URL('./', self.location);
 const CACHE_NS = 'project-spotlight:' + SCOPE.pathname + '|'; // trailing "|" stops "/" matching "/app/"
-const CACHE = CACHE_NS + 'v15';
+const CACHE = CACHE_NS + 'v16';
 const LEGACY = /^project-spotlight-v\d+$/; // un-namespaced names used up to v11
 const ours = (k) => k !== CACHE && (k.startsWith(CACHE_NS) || LEGACY.test(k));
 const match = (req, opts) => caches.open(CACHE).then((c) => c.match(req, opts));
@@ -16,7 +16,7 @@ const SHELL = [
   './vendor/qrcode.mjs', './vendor/exifr-lite.mjs', './vendor/mp4-muxer.mjs',
   './fonts/anton.woff2', './fonts/archivo-black.woff2', './fonts/bebas-neue.woff2', './fonts/oswald-700.woff2',
   './fonts/inter-400.woff2', './fonts/inter-600.woff2', './fonts/inter-800.woff2',
-  './fonts/barlow-condensed-800i.woff2', './fonts/barlow-condensed-600i.woff2', './fonts/kaushan-script.woff2', './icons/rainier-logo.jpg',
+  './fonts/barlow-condensed-800i.woff2', './fonts/barlow-condensed-600i.woff2', './fonts/kaushan-script.woff2', './icons/logos/rainier-mark.png',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

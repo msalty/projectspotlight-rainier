@@ -18,11 +18,11 @@ export async function loadAll() {
 const PLACEHOLDER = newClient({ id: '_none', name: '' });
 export const clientFor = (p) => state.clients.find((c) => c.id === p.clientId) || state.clients[0] || PLACEHOLDER;
 
-// A brand set up for Rainier Electric, with the bundled logo.
+// A brand set up for Rainier Electric, with the bundled Bolt R logo (transparent PNG).
 export async function rainierClient(overrides = {}) {
   let logo = null;
   try {
-    const res = await fetch('./icons/rainier-logo.jpg');
+    const res = await fetch('./icons/logos/rainier-mark.png');
     if (res.ok) logo = await db.putBlob(await res.blob());
   } catch { /* offline before the logo was cached: the brand works without it */ }
   return newClient({ ...RAINIER_BRAND, logo, ...overrides });
