@@ -490,7 +490,8 @@ body:not(.has-tabs) #toast { bottom: calc(var(--safe-b) + 86px); }
   .stage { margin: 0; padding: 16px 0 0; top: calc(var(--appbar-h) + var(--safe-t)); }
   .editor-panel { padding-top: 6px; }
   .seg-tabs { margin-top: 10px; }
-  .chip-row, .tpl-strip,   .tpl-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .chip-row { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; flex-wrap: wrap; overflow: visible; }
+  .tpl-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tpl { width: auto; }
   .action-bar { left: auto; right: 24px; bottom: 16px; width: 440px; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 10px; }
   body.typing .action-bar { display: grid; }
