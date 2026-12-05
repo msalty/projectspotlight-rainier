@@ -7,13 +7,15 @@ import { prepareImage, imageFor } from '../images.js';
 import { db, collectGarbage } from '../db.js';
 import { buildCaption, composeCaption } from '../caption.js';
 import { getConfig, isConnected, saveGraphicsToDrive } from '../sync.js';
-import { analyzeProject, aiStatus, projectPhotos, POST_KINDS } from '../ai.js';
+import { analyzeProject, rewriteProject, aiStatus, projectPhotos, POST_KINDS } from '../ai.js';
 import { photoMeta, currentPosition, placeName } from '../location.js';
 import { makeVideo, VIDEO_STYLES, VIDEO_SIZES } from '../video.js';
 
 let lastTab = 'photos';
 const touchUI = matchMedia('(pointer: coarse)').matches;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export const NETWORKS = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['google', 'Google']];
 
 const KIND_LABEL = {
   hazard: 'hazard spotlight', before_after: 'before & after', fixed: 'found & fixed', project: 'project spotlight', in_progress: 'work-in-progress',
@@ -95,6 +97,15 @@ export async function editorView(root, id, query = '') {
           <div class="chip-row tight" id="kindChips">${POST_KINDS.map(([k, l]) => `<button class="chip sm" data-kind="${k}">${esc(l)}</button>`).join('')}</div>
           <textarea id="fNotes" rows="2" placeholder="Optional: a few words — e.g. found this in an attic in Lititz, customer is replacing it">${esc(p.notes)}</textarea>
           <button class="btn primary" id="aiBtn">${icon('scan-eye')}<span>Analyze photos &amp; write everything</span></button>
+          <div class="rewrite" id="rewritePost">
+            <span class="rewrite-label">Quick changes</span>
+            <div class="chip-row tight">
+              <button class="chip sm" data-rw="shorter">${icon('scissors')}Shorter</button>
+              <button class="chip sm" data-rw="punchier">${icon('zap')}Punchier</button>
+              <button class="chip sm" data-rw="angle">${icon('refresh-cw')}Another angle</button>
+              <button class="chip sm" id="nextLayout">${icon('shuffle')}Try another layout</button>
+            </div>
+          </div>
           <p class="ai-plan small" id="aiPlan" hidden></p>
           <p class="muted small" id="aiNote" hidden></p>
         </div>
@@ -146,6 +157,17 @@ export async function editorView(root, id, query = '') {
       </section>
 
       <section class="pane" data-pane="share">
+        <div class="card sizes-card">
+          <div class="video-head">${icon('images')}<div><b>Every size at once</b><small>Feed, Story and Landscape (for Google and Facebook links), ready to post everywhere.</small></div></div>
+          <div class="row gap">
+            <button class="btn primary sm" id="allShare">${icon('share')}Share all sizes</button>
+            <button class="btn tonal sm" id="allSave">${icon('download')}Save all</button>
+          </div>
+        </div>
+        <div class="card posted-card" id="postedCard">
+          <div class="video-head">${icon('badge-check')}<div><b>Posted to</b><small>Tap where you've posted it, to keep track on the Projects screen.</small></div></div>
+          <div class="posted-chips">${NETWORKS.map(([k, l]) => `<button class="chip sm" data-net="${k}">${esc(l)}</button>`).join('')}</div>
+        </div>
         <div class="card drive-card" id="driveCard" hidden>
           ${icon('folder-open')}<div><b>Save to Google Drive</b><small>Keeps a copy of the finished graphic in your Graphics folder.</small></div>
           <button class="btn tonal sm" id="driveBtn">${icon('upload')}Save</button>
@@ -169,7 +191,15 @@ export async function editorView(root, id, query = '') {
           <textarea id="fCaption" rows="9"></textarea>
           <div class="row gap">
             <button class="btn tonal sm" id="copyCaption">${icon('copy')}Copy caption</button>
-            <button class="btn text sm" id="resetCaption">Regenerate</button>
+            <button class="btn text sm" id="resetCaption">Reset</button>
+          </div>
+          <div class="rewrite" id="rewriteCaption">
+            <span class="rewrite-label">Rewrite with AI</span>
+            <div class="chip-row tight">
+              <button class="chip sm" data-rwc="shorter">${icon('scissors')}Shorter</button>
+              <button class="chip sm" data-rwc="punchier">${icon('zap')}Punchier</button>
+              <button class="chip sm" data-rwc="angle">${icon('refresh-cw')}Another angle</button>
+            </div>
           </div>
         </div>
         <p class="muted small">Tip: Instagram ignores text from the share sheet — paste the caption after choosing your photo.</p>
@@ -675,15 +705,52 @@ export async function editorView(root, id, query = '') {
   }
   // A stock headline follows the layout (Safety Tips → "Safety Tips"); one the owner typed is kept.
   const LAYOUT_HEADLINE = { 'rs-hazard': 'Hazard Spotlight', 'rs-watch': 'Hazard Spotlight', 'rs-fixed': 'Found & Fixed', 'rs-promo': 'Service Spotlight', 'rs-tips': 'Safety Tips', 'rs-review': 'Customer Review' };
-  $$('[data-tpl]', root).forEach((b) => b.onclick = () => {
-    p.template = b.dataset.tpl;
+  function setTemplate(id) {
+    p.template = id;
     if (!p.headline || HEADLINE_TAGS.includes(p.headline)) {
       const own = LAYOUT_HEADLINE[p.template];
       p.headline = own || (!p.headline || Object.values(LAYOUT_HEADLINE).includes(p.headline) ? 'Project Spotlight' : p.headline);
       $('#fHeadline', root).value = p.headline;
     }
     syncDesign(); renderRsFields(); renderSlots(); changed();
-  });
+  }
+  $$('[data-tpl]', root).forEach((b) => b.onclick = () => setTemplate(b.dataset.tpl));
+
+  // "Try another layout": the next layout that has the photos and the words it needs, so nothing shows placeholder text.
+  const has = (a) => Array.isArray(a) && a.some((x) => String(x).trim());
+  const LAYOUT_NEEDS = {
+    'rs-hazard': () => has(p.risks), 'rs-watch': () => has(p.risks), 'rs-fixed': () => has(p.risks) || has(p.solutions),
+    'rs-split': () => !!(p.photos.before && p.photos.after), 'rs-review': () => !!p.review.text.trim(),
+    'rs-promo': () => has(p.points), 'rs-tips': () => has(p.points),
+  };
+  $('#nextLayout', root).onclick = () => {
+    const ids = TEMPLATES.map((t) => t.id);
+    const n = photoCount(p);
+    const ok = ids.filter((id) => id === p.template || (fitsPhotos(templateById(id), n) && (LAYOUT_NEEDS[id] || (() => true))()));
+    const next = ok[(ok.indexOf(p.template) + 1) % ok.length];
+    if (!next || next === p.template) { toast('No other layout fits this post yet. Pick one in the Design tab.'); return; }
+    const prev = p.template;
+    setTemplate(next);
+    toast(`Layout: ${templateById(next).label}`, { label: 'Undo', onClick: () => setTemplate(prev) });
+  };
+
+  // AI rewrites of the words on the graphic or the caption, with Undo.
+  async function rewrite(target, style, btn) {
+    if (!aiReady && !await aiAvailability()) { toast($('#aiNote', root).textContent.replace(/Open Settings$/, '').trim()); return; }
+    if (target === 'post' && !p.title && !p.description && !has(p.points) && !has(p.risks)) { toast('Write something first, or let AI build the post.'); return; }
+    const before = structuredClone(p);
+    btn.disabled = true;
+    const ov = busy(target === 'caption' ? 'Rewriting the caption…' : 'Rewriting the post…');
+    try {
+      await rewriteProject(p, client, target, style);
+      refreshAll();
+      changed();
+      const undo = () => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, structuredClone(before)); refreshAll(); changed(); };
+      toast(target === 'caption' ? 'Caption rewritten' : 'Post rewritten', { label: 'Undo', onClick: undo });
+    } catch (err) { toast(err.message); } finally { ov.close(); btn.disabled = false; }
+  }
+  $$('[data-rw]', root).forEach((b) => b.onclick = () => rewrite('post', b.dataset.rw, b));
+  $$('[data-rwc]', root).forEach((b) => b.onclick = () => rewrite('caption', b.dataset.rwc, b));
   $$('[data-size]', root).forEach((b) => b.onclick = () => { p.size = b.dataset.size; syncDesign(); changed(); thumbsLater(0); });
   $$('[data-psize]', root).forEach((seg) => seg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-v]');
@@ -722,6 +789,14 @@ export async function editorView(root, id, query = '') {
 
   const baseName = () => (p.title || 'rainier-spotlight').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
   const buildFiles = async () => [new File([await renderBlob(p, client)], baseName() + '.jpg', { type: 'image/jpeg' })];
+  // Feed (the post's own size if it's square or portrait), Story and Landscape.
+  const allSizes = () => [...new Set([p.size === 'portrait' ? 'portrait' : 'square', 'story', 'landscape'])];
+  const buildAllFiles = async () => {
+    const out = [];
+    for (const size of allSizes()) out.push(new File([await renderBlob({ ...p, size }, client)], `${baseName()}-${size}.jpg`, { type: 'image/jpeg' }));
+    return out;
+  };
+  let allCache = { key: '', files: null };
   // Pre-render share files so the share sheet can open immediately on tap (iOS requires this).
   let shareCache = { key: '', files: null };
   const cacheKey = () => JSON.stringify([p, client.updated]);
@@ -752,6 +827,7 @@ export async function editorView(root, id, query = '') {
     if (navigator.canShare && navigator.canShare({ files })) {
       try {
         await navigator.share({ files, title: p.title || 'Rainier Spotlight', text });
+        nudgePosted();
       } catch (e) {
         if (e.name === 'NotAllowedError' && !cached) { shareCache = { key: cacheKey(), files }; toast('Ready — tap Share again'); }
         else if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message);
@@ -781,6 +857,64 @@ export async function editorView(root, id, query = '') {
     } catch (err) { toast(err.message); } finally { btn.disabled = false; }
   };
   $('#shareBtn', root).onclick = () => share().catch((e) => toast(e.message));
+
+  async function allFiles() {
+    if (allCache.key === cacheKey()) return { files: allCache.files, cached: true };
+    const ov = busy('Making every size…');
+    try { allCache = { key: cacheKey(), files: await buildAllFiles() }; } finally { ov.close(); }
+    return { files: allCache.files, cached: false };
+  }
+  $('#allShare', root).onclick = async () => {
+    try {
+      const text = caption();
+      navigator.clipboard?.writeText(text).catch(() => {});
+      const { files, cached } = await allFiles();
+      if (navigator.canShare && navigator.canShare({ files })) {
+        try { await navigator.share({ files, title: p.title || 'Rainier Spotlight', text }); nudgePosted(); }
+        catch (e) {
+          // iOS only opens the share sheet straight from a tap: the images are ready now, so a second tap works.
+          if (e.name === 'NotAllowedError' && !cached) toast('Ready — tap Share all sizes again');
+          else if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message);
+        }
+      } else { await download(files); toast(`${files.length} images saved · caption copied`); }
+    } catch (e) { toast(e.message); }
+  };
+  $('#allSave', root).onclick = async () => {
+    try {
+      const { files } = await allFiles();
+      if (touchUI && navigator.canShare && navigator.canShare({ files })) {
+        try { await navigator.share({ files }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      }
+      await download(files);
+      toast(`${files.length} images saved`);
+    } catch (e) { toast(e.message); }
+  };
+
+  // Where the post went out: tap a network to mark it posted (today), tap again to clear it.
+  function syncPosted() {
+    p.posted ||= {};
+    $$('[data-net]', root).forEach((b) => {
+      const at = p.posted[b.dataset.net];
+      b.classList.toggle('on', !!at);
+      const label = NETWORKS.find(([k]) => k === b.dataset.net)[1];
+      b.innerHTML = at ? `${icon('check')}${esc(label)} <small>${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small>` : esc(label);
+    });
+  }
+  $$('[data-net]', root).forEach((b) => b.onclick = () => {
+    p.posted ||= {};
+    if (p.posted[b.dataset.net]) delete p.posted[b.dataset.net]; else p.posted[b.dataset.net] = Date.now();
+    syncPosted();
+  // After sharing, point at the "Posted to" chips (nothing is marked automatically: sharing isn't always posting).
+  function nudgePosted() {
+    if (Object.keys(p.posted || {}).length) return;
+    showTab('share');
+    const card = $('#postedCard', root);
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('nudge'); setTimeout(() => card.classList.remove('nudge'), 1800);
+    toast('Shared. Tap where you posted it to keep track.');
+  } changed({ redraw: false });
+  });
+  syncPosted();
   $('#saveBtn', root).onclick = () => saveImages().catch((e) => toast(e.message));
 
   // ------------------------------------------------------------ video
@@ -862,7 +996,7 @@ export async function editorView(root, id, query = '') {
     if (v === 'dup') {
       await save();
       const copy = structuredClone(p);
-      Object.assign(copy, { id: crypto.randomUUID(), title: (p.title || 'Untitled') + ' (copy)', created: Date.now(), updated: Date.now() });
+      Object.assign(copy, { id: crypto.randomUUID(), title: (p.title || 'Untitled') + ' (copy)', created: Date.now(), updated: Date.now(), posted: {} });
       await saveProject(copy);
       toast('Duplicated — now editing the copy');
       location.hash = '#/p/' + copy.id;

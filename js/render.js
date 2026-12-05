@@ -204,6 +204,7 @@ function logo(T, x, y, h, o = {}) {
     ctx.drawImage(img, px, y + (h - ih) / 2, iw, ih);
     return iw;
   }
+  if (!String(T.c.name || '').trim()) return 0; // no logo and no name: nothing to show
   const px = o.align === 'right' ? x - h : o.align === 'center' ? x - h / 2 : x;
   ctx.fillStyle = T.col.acc;
   rr(ctx, px, y, h, h, h * 0.24); ctx.fill();
@@ -339,17 +340,27 @@ function roundedImage(T, img, x, y, w, h, r) {
 }
 
 // Logo + company name set as a wordmark: first word big, the rest small and spaced in the accent color.
+// With the name left empty the logo stands alone, sized up to fill the space (for logos that spell out the name).
 function rsWordmark(T, x, y, w, h) {
   const { ctx, u } = T;
   let lw = 0;
   const img = T.p.show.logo ? T.imgs.logo : null;
+  const name = String(T.c.name || '').trim();
+  if (!name) {
+    if (!img) return;
+    const ratio = img.naturalWidth / img.naturalHeight;
+    let ih = Math.min(h * 1.12, h * 0.95 * T.ls), iw = ih * ratio;
+    if (iw > w) { iw = w; ih = iw / ratio; }
+    roundedImage(T, img, x, y + (h - ih) / 2, iw, ih, Math.min(iw, ih) * 0.16);
+    return;
+  }
   if (img) {
     const s = Math.min(h * 1.06, h * 0.86 * T.ls);
     const iw = s * Math.min(2.6, img.naturalWidth / img.naturalHeight);
     roundedImage(T, img, x, y + (h - s) / 2, iw, s, s * 0.16);
     lw = iw + 16 * u;
   }
-  const words = String(T.c.name || 'Your Company').trim().split(/\s+/);
+  const words = name.split(/\s+/);
   const big = words[0].toUpperCase(), small = words.slice(1).join(' ').toUpperCase();
   const avail = w - lw;
   if (avail < 110 * u) return;

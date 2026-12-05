@@ -34,7 +34,8 @@ title, the *Quality Work Brighter Tomorrows* corner tag, the four footer promise
 - **Mobile-first UI** — bottom tab bar, sticky live preview, big tap targets, safe-area aware, works
   offline once installed, light and dark mode. Scales up to a two-column layout on desktop.
 - **Brand** — Rainier Electric's phone, website, service area, logo, colors, footer promises, slogan,
-  corner tag and hashtags, set once on the Brand screen and used on every post.
+  corner tag and hashtags, set once on the Brand screen and used on every post. Leave the company
+  name empty to let a logo that spells out the name stand alone in the header.
 - **Rainier logos** — nine transparent cut-outs of Rainier's logos (full logo, wordmark, Bolt R,
   mountain, arch badge; white and navy versions) to pick from, or upload another. Logo size from
   Small to Extra large, overridable per post.
@@ -47,6 +48,9 @@ title, the *Quality Work Brighter Tomorrows* corner tag, the four footer promise
   9:16, 4:5 or 1:1, ending on the branded graphic. Made on the phone as MP4 (H.264 via WebCodecs; real-time
   recording fallback), silent so music can be added in Instagram or TikTok.
 - **Share sheet export**, a generated caption with hashtags that is copied automatically, and JPG download.
+  **Every size at once** shares or saves the feed, Story and Landscape versions together.
+- **Posted tracking** — mark where a post went out (Facebook, Instagram, Google) in the Share tab or from
+  the Projects screen, then filter the list by *To post* / *Posted* and search it.
 - **Local storage in IndexedDB** — photos are downscaled on upload (max 2160px) so storage stays small.
 - **Google Sync** — projects and the brand in a Google Sheet, photos and logos in Google Drive, so the
   app works across all your devices. Runs on a free Apps Script in your own Google account; see
@@ -56,6 +60,12 @@ title, the *Quality Work Brighter Tomorrows* corner tag, the four footer promise
   ChatGPT, one-time setup in Settings → AI) or an OpenAI / Claude API key, all through the Google script
   so nothing secret is stored on the phone. One tap to undo; everything stays editable. The
   **marketing prompt** (Settings) steers how titles, descriptions and captions sell.
+- **Quick changes** — *Shorter*, *Punchier* and *Another angle* rewrite the words on the graphic or the
+  caption (facts stay the same, Undo is one tap), and *Try another layout* cycles through the layouts the
+  post already has the photos and words for.
+- **Several posts from one job** — New post → *Several posts from one job*: AI plans 2-4 different posts
+  from the job's photos (for example Found & Fixed, a finished-job spotlight and safety tips on the same
+  topic), each saved as its own draft and labeled as part of the series.
 - **Location from photos or GPS** — GPS data in an uploaded photo, or the phone's current position,
   fills in "Town, ST" automatically (never a street address; coordinates are rounded to ~1 km).
 - **Backup / restore** of everything to a single JSON file (Settings).

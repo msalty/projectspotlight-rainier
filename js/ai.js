@@ -5,7 +5,8 @@
 import { serverCall, getConfig, isConnected } from './sync.js';
 import { aiImageData, prepareImage } from './images.js';
 import { photoMeta } from './location.js';
-import { composeCaption } from './caption.js';
+import { composeCaption, buildCaption } from './caption.js';
+import { newProject } from './presets.js';
 import { db } from './db.js';
 import { templateById, fitsPhotos } from './render.js';
 
@@ -80,6 +81,66 @@ export async function analyzeProject(p, client, { notes = '', kind = '', photos 
   onStep?.('Designing the post…');
   applyAnalysis(p, res.result || {}, list, client);
   return { provider: res.provider, model: res.model, kind: p.kind };
+}
+
+// Features added after the first AI release need the updated Code.gs; say so instead of "Unknown action".
+async function newerCall(action, body) {
+  try { return await serverCall(action, body); } catch (e) {
+    if (/unknown action/i.test(e.message)) throw new Error('This needs the newest Google script. Paste the new Code.gs and deploy a new version (Settings → AI).');
+    throw e;
+  }
+}
+
+// Rewrites the words on the graphic (target 'post') or the caption ('caption') in place.
+// style: 'shorter' | 'punchier' | 'angle'. No photos are sent, so it is quick.
+export async function rewriteProject(p, client, target, style) {
+  const res = await newerCall('aiRewrite', {
+    target, style, notes: p.notes || '',
+    post: {
+      kind: p.kind, template: p.template, title: p.title, subtitle: p.subtitle, description: p.description, signoff: p.signoff,
+      callout: p.callout, risks: p.risks, solutions: p.solutions, points: p.points, caption: p.caption || buildCaption(p, client),
+    },
+    client: { name: client.name, serviceArea: client.serviceArea },
+    project: { location: p.location },
+  });
+  const r = res.result || {};
+  if (target === 'caption') {
+    if (clean(r.caption)) p.caption = composeCaption({ caption: r.caption, hashtags: r.hashtags }, client);
+    return;
+  }
+  // Only fields the post already uses are replaced, so a rewrite never adds text to an empty spot.
+  for (const k of ['title', 'subtitle', 'description', 'signoff', 'callout']) if (clean(p[k]) && clean(r[k])) p[k] = clean(r[k]);
+  for (const k of ['risks', 'solutions', 'points']) if (listOf(p[k]).length && listOf(r[k]).length) p[k] = listOf(r[k]);
+}
+
+// One job, several posts: the AI plans 2-4 different posts from one job's photos.
+// `list` is [{ id, meta }]. Returns { series, posts: [project] } with each project built from its share of the photos.
+export async function planSeries(list, client, { notes = '', location = '', onStep } = {}) {
+  list = list.slice(0, MAX_PHOTOS);
+  onStep?.('Preparing photos…');
+  const images = [];
+  for (const ph of list) images.push({ mime: 'image/jpeg', data: await aiImageData(ph.id, 1280) });
+  onStep?.('Planning the posts…');
+  const res = await newerCall('aiSeries', { images, notes, client: { name: client.name, serviceArea: client.serviceArea }, project: { location } });
+  const out = res.result || {};
+  const series = { id: crypto.randomUUID().slice(0, 8), name: clean(out.series) };
+  const plans = (Array.isArray(out.posts) ? out.posts : []).slice(0, 4);
+  const chosen = (r) => {
+    const seen = new Set();
+    return (Array.isArray(r.photos) ? r.photos : []).filter((ph) => ph.role !== 'skip' && list[Number(ph.n) - 1] && !seen.has(+ph.n) && seen.add(+ph.n));
+  };
+  // Photos no post uses stay attached (not shown) to the first post, so none are lost.
+  const used = new Set(plans.flatMap((r) => chosen(r).map((ph) => +ph.n)));
+  const unused = list.filter((_, i) => !used.has(i + 1));
+  const posts = plans.map((r, i, all) => {
+    // Each post keeps only the photos the AI chose for it, renumbered for that post.
+    const mine = chosen(r);
+    let sub = mine.length || r.template === 'rs-tips' ? mine.map((ph) => list[ph.n - 1]) : list;
+    if (i === 0 && sub !== list) sub = sub.concat(unused);
+    const photos = mine.length ? mine.map((ph, k) => ({ ...ph, n: k + 1 })) : r.photos;
+    return applyAnalysis(newProject({ location, notes, series: { ...series, n: i + 1, of: all.length } }), { ...r, photos }, sub, client);
+  });
+  return { series, posts };
 }
 
 const clean = (s) => String(s ?? '').trim();

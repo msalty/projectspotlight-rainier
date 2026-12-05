@@ -112,6 +112,8 @@ export function newProject(overrides = {}) {
     review: { text: '', name: '', stars: 5, source: '' },
     logoSize: '',        // '' = use the brand's default size
     notes: '',           // a few words for the AI writer
+    posted: {},          // network -> when it was marked posted: { facebook, instagram, google }
+    series: null,        // { id, name, n, of } when the post is one of a series planned from one job
     photoMeta: {},       // slot -> { lat, lon, taken } read from the original photo's EXIF
     created: Date.now(),
     updated: Date.now(),

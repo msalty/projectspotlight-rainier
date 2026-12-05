@@ -94,6 +94,8 @@ var ACTIONS = {
   getBlob: { lock: false, fn: getBlob_ },
   putGraphic: { lock: false, fn: putGraphic_ },
   aiAnalyze: { lock: false, fn: aiAnalyze_ },
+  aiRewrite: { lock: false, fn: aiRewrite_ },
+  aiSeries: { lock: false, fn: aiSeries_ },
   aiStatus: { lock: false, fn: aiStatus_ },
   aiModels: { lock: false, fn: aiModels_ },
   aiSetModel: { lock: false, fn: aiSetModel_ },
@@ -769,6 +771,90 @@ function aiAnalyze_(req) {
   var r = aiJson_(withMarketing_(ANALYZE_SYSTEM), lines.join('\n'), images, 'spotlight_post', schema);
   if (allowed.indexOf(r.json.template) < 0) r.json.template = 'rs-project';
   return { result: r.json, provider: r.provider, model: r.model };
+}
+
+// ---- Quick rewrites: shorter, punchier or a new angle, for the words on the graphic or the caption
+
+var REWRITE_STYLES = {
+  shorter: 'Make it noticeably shorter and tighter (about a third fewer words) while keeping the main point.',
+  punchier: 'Make it punchier: a sharper hook, stronger verbs and more energy. Still honest, still the owner\'s voice.',
+  angle: 'Take a different angle: lead with a different benefit, detail or feeling than the current version, so it reads fresh.',
+};
+var REWRITE_POST_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['title', 'subtitle', 'description', 'signoff', 'callout', 'risks', 'solutions', 'points'],
+  properties: {
+    title: { type: 'string' }, subtitle: { type: 'string' }, description: { type: 'string' }, signoff: { type: 'string' },
+    callout: { type: 'string' },
+    risks: { type: 'array', items: { type: 'string' } },
+    solutions: { type: 'array', items: { type: 'string' } },
+    points: { type: 'array', items: { type: 'string' } },
+  },
+};
+var REWRITE_CAPTION_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['caption', 'hashtags'],
+  properties: { caption: { type: 'string' }, hashtags: { type: 'array', items: { type: 'string' } } },
+};
+
+function aiRewrite_(req) {
+  var style = REWRITE_STYLES[req.style];
+  if (!style) throw new Error('Unknown rewrite style.');
+  var post = req.post || {}, c = req.client || {};
+  var caption = req.target === 'caption';
+  var lines = [
+    'Business: ' + (c.name || 'a local electrical contractor') + (c.serviceArea ? ', serving ' + c.serviceArea : ''),
+    'Rewrite ' + (caption ? 'the social media caption' : 'the words on the graphic') + ' of this existing post. ' + style,
+    'Keep exactly the same facts: add nothing that is not already in the post or the owner\'s notes. Keep every length limit.',
+  ];
+  if (caption) {
+    lines.push('Return only the caption body: leave out the phone/website line and the hashtags (the app adds them back).',
+      'Return the hashtags separately, keeping the current ones.', '', 'Current caption:', String(post.caption || ''));
+  } else {
+    lines.push('Fields that are empty stay empty ("" or []). Lists keep the same number of items or fewer, in the same order of',
+      'importance. The post is a "' + (post.kind || 'project') + '" post using the "' + (post.template || 'rs-project') + '" layout.', '',
+      'Current post (JSON):', JSON.stringify({
+        title: post.title || '', subtitle: post.subtitle || '', description: post.description || '', signoff: post.signoff || '',
+        callout: post.callout || '', risks: post.risks || [], solutions: post.solutions || [], points: post.points || [],
+      }));
+  }
+  if (req.project && req.project.location) lines.push('Job town: ' + req.project.location);
+  if (req.notes) lines.push('Owner\'s notes: ' + req.notes);
+  var r = aiJson_(withMarketing_(ANALYZE_SYSTEM), lines.join('\n'), [], 'rewrite', caption ? REWRITE_CAPTION_SCHEMA : REWRITE_POST_SCHEMA);
+  return { result: r.json, provider: r.provider, model: r.model };
+}
+
+// ---- One job, several posts: plan a short series of different posts from one job's photos
+
+function aiSeries_(req) {
+  var c = req.client || {}, p = req.project || {};
+  var images = (req.images || []).slice(0, 8).map(function (img, i) {
+    return { label: 'Photo ' + (i + 1), mime: img.mime || 'image/jpeg', data: img.data };
+  });
+  if (images.length < 2) throw new Error('Pick at least two photos from the job.');
+  var n = images.length;
+  var allowed = Object.keys(TEMPLATE_PHOTOS).filter(function (t) { return TEMPLATE_PHOTOS[t][0] <= n && t !== 'rs-review'; });
+  var lines = ['Business: ' + (c.name || 'a local electrical contractor') + (c.serviceArea ? ', serving ' + c.serviceArea : '')];
+  if (p.location) lines.push('Job town: ' + p.location + ' (you may mention the town, never an address)');
+  lines.push('Owner\'s notes: ' + (req.notes || '(none: rely on the photos)'), 'Number of photos: ' + n, '',
+    'All of these photos are from ONE job. Plan a short series of 2 or 3 different posts the owner can publish over a week',
+    '(4 only if there are 6 or more strong photos). Every post uses a different template and tells a different part of the story.',
+    'A good series, when the photos support it: the problem (rs-hazard, rs-watch or rs-fixed), the result (rs-split, rs-project',
+    'or rs-fixed), and a safety tips post (rs-tips) on the same topic, with one photo or none. Each post can reuse photos, but',
+    'should lead with different photos when possible. Only plan posts the photos really support: if they only support one, return one.',
+    'For each post, "photos" lists only the photos that post shows (numbered as uploaded), each with its role; leave the rest out.',
+    'Write each post completely, following all the rules for its kind, and give each a different caption.',
+    'series: a 2-5 word name for the job, e.g. "Lititz panel upgrade".',
+    'Allowed templates: ' + allowed.join(', ') + '.');
+  var post = JSON.parse(JSON.stringify(ANALYZE_SCHEMA));
+  post.properties.template.enum = allowed;
+  var schema = {
+    type: 'object', additionalProperties: false, required: ['series', 'posts'],
+    properties: { series: { type: 'string' }, posts: { type: 'array', items: post } },
+  };
+  var r = aiJson_(withMarketing_(ANALYZE_SYSTEM), lines.join('\n'), images, 'post_series', schema);
+  var posts = (r.json.posts || []).slice(0, 4);
+  posts.forEach(function (x) { if (allowed.indexOf(x.template) < 0) x.template = 'rs-project'; });
+  return { result: { series: r.json.series || '', posts: posts }, provider: r.provider, model: r.model };
 }
 
 /** Run this once from the editor after setting up a provider to check AI works. */

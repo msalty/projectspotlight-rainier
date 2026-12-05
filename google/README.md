@@ -58,7 +58,8 @@ the device comes back online. The cloud button on the Projects screen syncs on d
 AI looks at the photos you snap and builds the whole post: what kind of post it is (hazard / code
 violation, before & after, found & fixed, finished job, work in progress, customer review, and service
 promo or safety tips when you pick them), the layout, headline, title, photo tags, risks, fixes,
-benefits or tips, call-out, caption and hashtags. **It never edits your photos.**
+benefits or tips, call-out, caption and hashtags. The same connection powers the quick rewrites (*Shorter*, *Punchier*,
+*Another angle*) and **Several posts from one job**. **It never edits your photos.**
 The AI runs through your Google script, so tokens and keys stay in your Google account and never
 reach the phone. Pick **one** of these.
 

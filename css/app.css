@@ -323,6 +323,30 @@ body.typing .action-bar { display: none; }
 .ai-head small { margin-left: auto; color: var(--muted); font-size: 12px; }
 .ai-card .btn { width: 100%; }
 .ai-card.off textarea { opacity: .55; }
+.rewrite { min-width: 0; }
+.rewrite-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.rewrite .chip-row.tight { margin-top: 6px; }
+#rewriteCaption { margin-top: 14px; }
+
+/* Share tab: every size at once, and where the post went out. */
+.sizes-card, .posted-card { padding: 14px 16px 16px; margin-bottom: 18px; display: grid; gap: 12px; }
+.sizes-card .row .btn { flex: 1; }
+.posted-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.posted-chips .chip.on { background: #1f9d4b; border-color: #1f9d4b; color: #fff; }
+.posted-chips .chip small { font-weight: 500; opacity: .85; }
+.posted-card.nudge { animation: nudge 1.6s ease; }
+@keyframes nudge { 0%, 100% { box-shadow: var(--shadow); } 30%, 70% { box-shadow: 0 0 0 3px var(--brand), var(--shadow); } }
+.home-tools { display: grid; gap: 4px; margin: 0 0 14px; }
+.search-box { position: relative; display: block; }
+.search-box .i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.search-box input { padding-left: 42px !important; min-height: 44px !important; }
+.home-tools .chip small { font-weight: 500; opacity: .7; }
+.home-none { text-align: center; padding: 24px 0; }
+.posted-badge {
+  position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px;
+  border-radius: 999px; background: #1f9d4b; color: #fff; font-size: 11px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.25);
+}
+.posted-badge .i { width: 13px; height: 13px; }
 .i.spin, .spin .i { animation: spin 1s linear infinite; }
 .loc-btn { min-height: 48px; }
 

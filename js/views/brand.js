@@ -46,7 +46,7 @@ export async function brandView(root) {
     <div class="editor-panel">
       <section class="pane">
         <h3 class="pane-h">Business</h3>
-        ${field('name', 'Company name', `autocomplete="organization" placeholder="${esc(RAINIER_BRAND.name)}"`)}
+        ${field('name', 'Company name <small>leave empty to show only the logo</small>', `autocomplete="organization" placeholder="Empty: the logo stands alone"`)}
         <div class="two">
           ${field('phone', 'Phone', `type="tel" autocomplete="tel" placeholder="${esc(RAINIER_BRAND.phone)}"`)}
           ${field('website', 'Website', `type="url" inputmode="url" autocapitalize="off" placeholder="${esc(RAINIER_BRAND.website)}"`)}
