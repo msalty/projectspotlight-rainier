@@ -1,8 +1,8 @@
 import { $, $$, esc, chrome, sheet, confirmSheet, toast, debounce, pickFile, busy } from '../ui.js';
 import { icon } from '../icons.js';
-import { state, loadAll, clientFor, saveProject, deleteProject, brandLabel } from '../store.js';
-import { render, renderBlob, TEMPLATES, templateById, pageCount, pagesFor, photoKeys, photoCount, fitsPhotos } from '../render.js';
-import { SIZES, FONT_STYLES, HEADLINE_TAGS, ELEMENT_SIZES, tradeById } from '../presets.js';
+import { state, loadAll, clientFor, saveProject, deleteProject } from '../store.js';
+import { render, renderBlob, TEMPLATES, templateById, currentTemplate, photoKeys, photoCount, fitsPhotos } from '../render.js';
+import { SIZES, HEADLINE_TAGS, ELEMENT_SIZES, JOB_CATEGORIES } from '../presets.js';
 import { prepareImage, imageFor } from '../images.js';
 import { db, collectGarbage } from '../db.js';
 import { buildCaption, composeCaption } from '../caption.js';
@@ -23,15 +23,16 @@ export async function editorView(root, id, query = '') {
   let persisted = !!p;
   if (!p && state.pendingProject?.id === id) p = state.pendingProject;
   if (!p) { toast('Project not found'); location.replace('#/'); return; }
-  p.notes ??= ''; p.tone ||= 'professional'; p.photoMeta ||= {};
+  p.notes ??= ''; p.photoMeta ||= {};
+  p.template = currentTemplate(p.template); // posts saved with a retired layout open in the closest Rainier one
   p.marks ||= {}; p.risks ||= []; p.solutions ||= [];
   p.subtitle ??= ''; p.kicker ??= ''; p.signoff ??= ''; p.callout ??= '';
   p.review = { text: '', name: '', stars: 5, source: '', ...(p.review || {}) };
   const autoAi = new URLSearchParams(query).get('ai') === '1';
   if (autoAi) history.replaceState(null, '', '#/p/' + p.id);
   let aiKind = '';
-  let client = clientFor(p);
-  let page = 0, slots = [], selected = p.photos.after ? 'after' : 'before';
+  const client = clientFor(p);
+  let slots = [], selected = p.photos.after ? 'after' : 'before';
   let tab = lastTab;
 
   chrome({
@@ -44,11 +45,6 @@ export async function editorView(root, id, query = '') {
     <section class="stage" id="stage">
       <div class="canvas-box" id="canvasBox">
         <canvas id="canvas" width="1080" height="1080" aria-label="Design preview"></canvas>
-        <div class="pager" id="pager" hidden>
-          <button class="icon-btn sm" id="prevPage" aria-label="Previous slide">${icon('chevron-right', 'flip')}</button>
-          <span id="pageLabel"></span>
-          <button class="icon-btn sm" id="nextPage" aria-label="Next slide">${icon('chevron-right')}</button>
-        </div>
       </div>
       <p class="stage-hint">${icon('move')}<span>${touchUI ? 'Drag a photo to reposition · pinch to zoom' : 'Drag a photo to reposition · scroll to zoom'}</span></p>
     </section>
@@ -73,7 +69,7 @@ export async function editorView(root, id, query = '') {
         </div>
         <section class="extras">
           <h3 class="pane-h">More photos <small id="extrasCount"></small></h3>
-          <p class="muted small">Progress shots and close-ups. Each one becomes its own slide in the Carousel template and a quick cut in videos.</p>
+          <p class="muted small">Progress shots and close-ups. The AI looks at all of them, Hazard Spotlight can show up to three photos, and each one becomes a quick cut in videos.</p>
           <div class="extras-list" id="extrasList"></div>
           <div class="row gap" id="extrasAdd">
             ${touchUI ? `<button class="btn tonal sm" data-xadd="camera">${icon('camera')}Camera</button>` : ''}
@@ -99,20 +95,14 @@ export async function editorView(root, id, query = '') {
           <p class="ai-plan small" id="aiPlan" hidden></p>
           <p class="muted small" id="aiNote" hidden></p>
         </div>
-        <label class="field" ${state.clients.length > 1 ? '' : 'hidden'}><span>Brand</span>
-          <div class="row gap">
-            <select id="fClient">${state.clients.map((c) => `<option value="${c.id}">${esc(brandLabel(c))}</option>`).join('')}<option value="__new">+ Add another brand…</option></select>
-            <a class="btn tonal sm" id="editClient" href="#/c/${client.id}?from=p/${p.id}">${icon('palette')}Edit</a>
-          </div>
-        </label>
         <label class="field"><span>Project title</span><input id="fTitle" autocomplete="off" enterkeyhint="next" placeholder="e.g. 200A Panel Upgrade" value="${esc(p.title)}"></label>
         <div class="field"><span>Category</span>
-          <input id="fCategory" autocomplete="off" enterkeyhint="next" placeholder="Kitchen, Panel Upgrade…" value="${esc(p.category)}">
+          <input id="fCategory" autocomplete="off" enterkeyhint="next" placeholder="Panel Upgrade, EV Charger…" value="${esc(p.category)}">
           <div class="chip-row tight" id="catChips"></div>
         </div>
         <div class="field"><span>Location <small>town and state only</small></span>
           <div class="row gap">
-            <input id="fLocation" autocomplete="address-level2" enterkeyhint="next" placeholder="West Chester, PA" value="${esc(p.location)}">
+            <input id="fLocation" autocomplete="address-level2" enterkeyhint="next" placeholder="Lancaster, PA" value="${esc(p.location)}">
             <button class="btn tonal sm loc-btn" id="gpsBtn" aria-label="Use my current location">${icon('locate-fixed')}<span>Here</span></button>
           </div>
           <div class="chip-row tight" id="locChips"></div>
@@ -132,24 +122,17 @@ export async function editorView(root, id, query = '') {
           ${TEMPLATES.map((t) => `<button class="tpl" data-tpl="${t.id}"><canvas></canvas><span>${esc(t.label)}</span></button>`).join('')}
         </div>
         <p class="muted small" id="tplNote" hidden></p>
-        <div id="tplFields"></div>
         <h3 class="pane-h">Size</h3>
         <div class="size-seg">
           ${Object.entries(SIZES).map(([k, s]) => `<button data-size="${k}"><i style="--ar:${s.w}/${s.h}"></i><b>${s.label}</b><small>${s.hint}</small></button>`).join('')}
         </div>
-        <h3 class="pane-h">Headline font</h3>
-        <div class="chip-row" id="fontChips">
-          <button class="chip font" data-font="">Brand default</button>
-          ${Object.entries(FONT_STYLES).map(([k, f]) => `<button class="chip font" data-font="${k}" style="font-family:'${f.family}';font-weight:${f.weight}">${f.upper ? f.label.toUpperCase() : f.label}</button>`).join('')}
-        </div>
         <h3 class="pane-h">Show on graphic</h3>
         <div class="card list">
-          ${[['logo', 'Logo', 'image'], ['badges', 'Trust badges', 'shield-check'], ['contact', 'Phone & website', 'phone'], ['qr', 'QR code to website', 'qr-code']]
+          ${[['logo', 'Logo', 'image'], ['contact', 'Phone & website', 'phone']]
             .map(([k, l, ic]) => `<label class="switch-row">${icon(ic)}<span>${l}</span><input type="checkbox" role="switch" data-show="${k}"></label>`).join('')}
         </div>
-        <p class="muted small" id="qrNote" hidden>Add a website or QR code link to your brand to use a QR code.</p>
         <div class="card list sizes">
-          ${[['logoSize', 'Logo size', 'image'], ['qrSize', 'QR code size', 'qr-code']].map(([k, l, ic]) => `
+          ${[['logoSize', 'Logo size', 'image']].map(([k, l, ic]) => `
             <div class="switch-row" data-size-row="${k}">${icon(ic)}<span>${l}</span>
               <div class="mini-seg" data-psize="${k}">
                 <button data-v="" title="Use your brand's setting">Brand</button>
@@ -222,10 +205,10 @@ export async function editorView(root, id, query = '') {
   async function redraw() {
     if (drawing) { again = true; return; }
     drawing = true;
-    try { slots = await render(canvas, p, client, page); } catch (e) { console.error(e); }
+    try { slots = await render(canvas, p, client); } catch (e) { console.error(e); }
     drawing = false;
     if (again) { again = false; return redraw(); }
-    updatePager();
+    updateAspect();
     prerender();
     if (tab === 'design') thumbsLater();
   }
@@ -233,16 +216,10 @@ export async function editorView(root, id, query = '') {
   let rafPending = false;
   const redrawSoon = () => { if (!rafPending) { rafPending = true; frame().then(() => { rafPending = false; redraw(); }); } };
 
-  function updatePager() {
-    const n = pageCount(p);
-    page = Math.min(page, n - 1);
-    $('#pager', root).hidden = n < 2;
-    if (n > 1) $('#pageLabel', root).textContent = `${pagesFor(p)[page]} · ${page + 1}/${n}`;
+  function updateAspect() {
     const s = SIZES[p.size] || SIZES.square;
     $('#canvasBox', root).style.setProperty('--ar', `${s.w}/${s.h}`);
   }
-  $('#prevPage', root).onclick = () => { page = (page + pageCount(p) - 1) % pageCount(p); redraw(); };
-  $('#nextPage', root).onclick = () => { page = (page + 1) % pageCount(p); redraw(); };
 
   // ------------------------------------------------------------ tabs
   function showTab(k) {
@@ -348,7 +325,6 @@ export async function editorView(root, id, query = '') {
   const MAX_EXTRAS = 8;
   p.extras ||= [];
   const hasPhoto = (key) => (key.startsWith('x:') ? p.extras.some((x) => 'x:' + x.key === key) : !!p.photos[key]);
-  const carouselPage = (i) => 3 + i;
 
   async function renderExtras() {
     syncTplStrip();
@@ -392,12 +368,7 @@ export async function editorView(root, id, query = '') {
     if (!added) return;
     changed();
     await renderExtras();
-    if (p.template !== 'carousel') {
-      toast(`${added} photo${added === 1 ? '' : 's'} added — they appear in the Carousel template and videos`, {
-        label: 'Use carousel',
-        onClick: () => { p.template = 'carousel'; page = carouselPage(p.extras.length - added); syncDesign(); changed(); },
-      });
-    } else { page = carouselPage(p.extras.length - added); redraw(); }
+    renderRsFields();
   }
   $$('[data-xadd]', root).forEach((b) => b.onclick = () => addExtras(b.dataset.xadd === 'camera'));
 
@@ -408,8 +379,9 @@ export async function editorView(root, id, query = '') {
     const i = p.extras.findIndex((x) => x.key === row.dataset.x);
     if (i < 0) return;
     if (act === 'show') {
-      if (p.template !== 'carousel') { toast('Extra photos show up in the Carousel template.', { label: 'Use carousel', onClick: () => { p.template = 'carousel'; page = carouselPage(i); syncDesign(); changed(); } }); return; }
-      page = carouselPage(i); selected = 'x:' + p.extras[i].key; redraw(); window.scrollTo({ top: 0, behavior: 'smooth' });
+      const key = 'x:' + p.extras[i].key;
+      if (!slots.some((s) => s.key === key)) { toast('This layout doesn’t show this photo. It’s used in videos and by the AI.'); return; }
+      selected = key; renderSlots(); window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (act === 'up' && i > 0) [p.extras[i - 1], p.extras[i]] = [p.extras[i], p.extras[i - 1]];
@@ -430,9 +402,7 @@ export async function editorView(root, id, query = '') {
     const x = key && p.extras.find((y) => y.key === key);
     if (!x) return;
     x.caption = e.target.value;
-    const i = p.extras.indexOf(x);
-    if (p.template === 'carousel') page = carouselPage(i);
-    changed();
+    changed({ redraw: false });
   });
 
   $('#swapBtn', root).onclick = () => {
@@ -529,20 +499,10 @@ export async function editorView(root, id, query = '') {
   $$('[data-headline]', root).forEach((b) => b.onclick = () => { p.headline = b.dataset.headline; $('#fHeadline', root).value = p.headline; changed(); });
 
   function renderCatChips() {
-    const cats = tradeById(client.trade).categories;
+    const cats = JOB_CATEGORIES;
     $('#catChips', root).innerHTML = cats.map((c) => `<button class="chip sm ${c === p.category ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
     $$('[data-cat]', root).forEach((b) => b.onclick = () => { p.category = b.dataset.cat; $('#fCategory', root).value = p.category; changed(); renderCatChips(); });
   }
-
-  $('#fClient', root).value = client.id;
-  $('#fClient', root).onchange = async (e) => {
-    if (e.target.value === '__new') { await save(); location.hash = '#/c/new?for=' + p.id; return; }
-    p.clientId = e.target.value;
-    client = clientFor(p);
-    $('#editClient', root).href = `#/c/${client.id}?from=p/${p.id}`;
-    renderCatChips();
-    changed();
-  };
 
   // ------------------------------------------------------------ location
   const setLocation = (place) => {
@@ -631,11 +591,10 @@ export async function editorView(root, id, query = '') {
     const ov = busy('Looking at your photos…');
     try {
       const info = await analyzeProject(p, client, { notes: p.notes, kind: aiKind, onStep: ov.set });
-      page = 0;
       refreshAll();
       changed();
       showTab('details');
-      const undo = () => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, structuredClone(before)); page = 0; refreshAll(); changed(); };
+      const undo = () => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, structuredClone(before)); refreshAll(); changed(); };
       toast(`Built a ${KIND_LABEL[info.kind] || 'project'} post — check it and share`, { label: 'Undo', onClick: undo });
     } catch (err) {
       toast(err.message);
@@ -651,7 +610,6 @@ export async function editorView(root, id, query = '') {
   function renderRsFields() {
     const box = $('#rsFields', root);
     const t = p.template;
-    if (!t.startsWith('rs-')) { box.innerHTML = ''; return; }
     const hazard = t === 'rs-hazard' || t === 'rs-watch';
     const keys = hazard ? photoKeys(p).slice(0, t === 'rs-hazard' ? 3 : 2) : [];
     box.innerHTML = `
@@ -704,38 +662,12 @@ export async function editorView(root, id, query = '') {
     $$('[data-tpl]', root).forEach((b) => b.classList.toggle('on', b.dataset.tpl === p.template));
     syncTplStrip();
     $$('[data-size]', root).forEach((b) => b.classList.toggle('on', b.dataset.size === p.size));
-    $$('[data-font]', root).forEach((b) => b.classList.toggle('on', b.dataset.font === (p.font || '')));
     $$('[data-show]', root).forEach((i) => i.checked = !!p.show[i.dataset.show]);
-    $('#qrNote', root).hidden = !(p.show.qr && !(client.website || client.bookingUrl));
     $$('[data-psize]', root).forEach((seg) => $$('[data-v]', seg).forEach((b) => b.classList.toggle('on', b.dataset.v === (p[seg.dataset.psize] || ''))));
     $('[data-size-row="logoSize"]', root).hidden = !p.show.logo;
-    $('[data-size-row="qrSize"]', root).hidden = !p.show.qr;
-    renderTplFields();
   }
-  function renderTplFields() {
-    const box = $('#tplFields', root);
-    if (p.template === 'review') {
-      box.innerHTML = `<div class="card fields">
-        <label class="field"><span>Customer review</span><textarea id="fReview" rows="3" placeholder="Paste a customer review…">${esc(p.review.text)}</textarea></label>
-        <label class="field"><span>Customer name</span><input id="fReviewer" placeholder="Sarah M." value="${esc(p.review.name)}"></label></div>`;
-      $('#fReview', box).oninput = (e) => { p.review.text = e.target.value; changed(); };
-      $('#fReviewer', box).oninput = (e) => { p.review.name = e.target.value; changed(); };
-    } else if (p.template === 'offer') {
-      box.innerHTML = `<div class="card fields">
-        <label class="field"><span>Offer headline</span><input id="fOfferH" placeholder="$50 off panel upgrades" value="${esc(p.offer.headline)}"></label>
-        <label class="field"><span>Details</span><textarea id="fOfferD" rows="2" placeholder="Book by June 30. Free estimates.">${esc(p.offer.details)}</textarea></label>
-        <label class="field"><span>Button text</span><input id="fOfferC" placeholder="Call today" value="${esc(p.offer.cta)}"></label></div>`;
-      $('#fOfferH', box).oninput = (e) => { p.offer.headline = e.target.value; changed(); };
-      $('#fOfferD', box).oninput = (e) => { p.offer.details = e.target.value; changed(); };
-      $('#fOfferC', box).oninput = (e) => { p.offer.cta = e.target.value; changed(); };
-    } else if (p.template === 'carousel') {
-      const n = p.extras.length;
-      box.innerHTML = `<p class="muted small">Carousel exports ${pageCount(p)} slides — cover, before, after, ${n ? `${n} more photo${n === 1 ? '' : 's'}, ` : ''}and details. ${n ? '' : 'Add more photos on the Photos tab to make it longer. '}Use the arrows on the preview to check each one.</p>`;
-    } else box.innerHTML = '';
-  }
-  $$('[data-tpl]', root).forEach((b) => b.onclick = () => { p.template = b.dataset.tpl; page = 0; syncDesign(); renderRsFields(); renderSlots(); changed(); });
+  $$('[data-tpl]', root).forEach((b) => b.onclick = () => { p.template = b.dataset.tpl; syncDesign(); renderRsFields(); renderSlots(); changed(); });
   $$('[data-size]', root).forEach((b) => b.onclick = () => { p.size = b.dataset.size; syncDesign(); changed(); thumbsLater(0); });
-  $$('[data-font]', root).forEach((b) => b.onclick = () => { p.font = b.dataset.font; syncDesign(); changed(); });
   $$('[data-psize]', root).forEach((seg) => seg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-v]');
     if (!b) return;
@@ -749,7 +681,7 @@ export async function editorView(root, id, query = '') {
   async function renderTemplateThumbs() {
     for (const b of $$('[data-tpl]', root)) {
       if (tab !== 'design' || !b.isConnected) return;
-      await render(thumbCanvas, { ...p, template: b.dataset.tpl }, client, 0);
+      await render(thumbCanvas, { ...p, template: b.dataset.tpl }, client);
       const c = $('canvas', b);
       const w = 180, h = Math.round((thumbCanvas.height * w) / thumbCanvas.width);
       if (c.width !== w) c.width = w;
@@ -771,12 +703,8 @@ export async function editorView(root, id, query = '') {
     try { await navigator.clipboard.writeText(caption()); toast('Caption copied'); } catch { toast('Copy failed — select the text and copy manually'); }
   };
 
-  const fileName = (i, n) => `${(p.title || 'project-spotlight').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project'}${n > 1 ? '-' + (i + 1) : ''}.jpg`;
-  async function buildFiles() {
-    const n = pageCount(p), files = [];
-    for (let i = 0; i < n; i++) files.push(new File([await renderBlob(p, client, i)], fileName(i, n), { type: 'image/jpeg' }));
-    return files;
-  }
+  const baseName = () => (p.title || 'rainier-spotlight').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
+  const buildFiles = async () => [new File([await renderBlob(p, client)], baseName() + '.jpg', { type: 'image/jpeg' })];
   // Pre-render share files so the share sheet can open immediately on tap (iOS requires this).
   let shareCache = { key: '', files: null };
   const cacheKey = () => JSON.stringify([p, client.updated]);
@@ -806,14 +734,14 @@ export async function editorView(root, id, query = '') {
     const files = cached || await buildFiles();
     if (navigator.canShare && navigator.canShare({ files })) {
       try {
-        await navigator.share({ files, title: p.title || 'Project Spotlight', text });
+        await navigator.share({ files, title: p.title || 'Rainier Spotlight', text });
       } catch (e) {
         if (e.name === 'NotAllowedError' && !cached) { shareCache = { key: cacheKey(), files }; toast('Ready — tap Share again'); }
         else if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message);
       }
     } else {
       await download(files);
-      toast(files.length > 1 ? `Saved ${files.length} images · caption copied` : 'Image saved · caption copied');
+      toast('Image saved · caption copied');
     }
   }
   async function saveImages() {
@@ -832,7 +760,7 @@ export async function editorView(root, id, query = '') {
     try {
       const files = shareCache.key === cacheKey() ? shareCache.files : await buildFiles();
       const folderUrl = await saveGraphicsToDrive(files);
-      toast(files.length > 1 ? `Saved ${files.length} images to Google Drive` : 'Saved to Google Drive', folderUrl ? { label: 'Open', onClick: () => window.open(folderUrl, '_blank', 'noopener') } : null);
+      toast('Saved to Google Drive', folderUrl ? { label: 'Open', onClick: () => window.open(folderUrl, '_blank', 'noopener') } : null);
     } catch (err) { toast(err.message); } finally { btn.disabled = false; }
   };
   $('#shareBtn', root).onclick = () => share().catch((e) => toast(e.message));
@@ -842,7 +770,7 @@ export async function editorView(root, id, query = '') {
   p.video ||= { style: 'reveal', size: 'story' };
   let video = null;        // { blob, ext, instagramSafe, url, key }
   let videoAbort = null;
-  const videoKey = () => JSON.stringify([p.photos, p.adjust, p.title, p.location, p.headline, p.template, p.show, p.logoSize, p.qrSize, p.video, client.updated]);
+  const videoKey = () => JSON.stringify([p.photos, p.adjust, p.title, p.location, p.headline, p.template, p.show, p.logoSize, p.video, client.updated]);
   function syncVideoUI() {
     $$('[data-vstyle]', root).forEach((b) => b.classList.toggle('on', b.dataset.vstyle === p.video.style));
     $$('[data-vsize]', root).forEach((b) => b.classList.toggle('on', b.dataset.vsize === p.video.size));
@@ -886,7 +814,7 @@ export async function editorView(root, id, query = '') {
     }
   };
   $('#vidCancel', root).onclick = () => videoAbort?.abort();
-  const videoFile = () => new File([video.blob], fileName(0, 1).replace(/\.jpg$/, '') + '-video.' + video.ext, { type: video.blob.type });
+  const videoFile = () => new File([video.blob], baseName() + '-video.' + video.ext, { type: video.blob.type });
   $('#vidShare', root).onclick = async () => {
     if (!video) return;
     const text = caption();
@@ -922,7 +850,7 @@ export async function editorView(root, id, query = '') {
       toast('Duplicated — now editing the copy');
       location.hash = '#/p/' + copy.id;
     }
-    if (v === 'brand') location.hash = '#/c/' + client.id;
+    if (v === 'brand') location.hash = '#/brand';
     if (v === 'del' && await confirmSheet('Delete this project?', 'Its photos will be removed from this device.', 'Delete project')) {
       clearTimeout(saveTimer);
       persisted = false;

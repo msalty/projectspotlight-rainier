@@ -1,19 +1,14 @@
 import { $, $$, esc, chrome, sheet, confirmSheet, toast } from '../ui.js';
 import { icon } from '../icons.js';
-import { state, loadAll, clientFor, thumbFor, saveProject, deleteProject, brandLabel } from '../store.js';
+import { state, loadAll, thumbFor, saveProject, deleteProject } from '../store.js';
 import { mountSyncButton } from './syncbutton.js';
 import { newPostFlow } from '../newpost.js';
-
-let filter = 'all';
 
 export async function homeView(root) {
   await loadAll();
   chrome({ title: 'Projects', large: true, tab: 'projects' });
   mountSyncButton();
-  if (filter !== 'all' && !state.clients.some((c) => c.id === filter)) filter = 'all';
-  const projects = state.projects
-    .filter((p) => filter === 'all' || p.clientId === filter)
-    .sort((a, b) => b.updated - a.updated);
+  const projects = [...state.projects].sort((a, b) => b.updated - a.updated);
 
   const welcome = !state.projects.length ? `
     <section class="welcome">
@@ -30,33 +25,24 @@ export async function homeView(root) {
       </div>
     </section>` : '';
 
-  const chips = state.clients.length > 1 ? `
-    <div class="chip-row" role="tablist" aria-label="Filter by brand">
-      <button class="chip ${filter === 'all' ? 'on' : ''}" data-filter="all">All</button>
-      ${state.clients.map((c) => `<button class="chip ${filter === c.id ? 'on' : ''}" data-filter="${c.id}"><i class="dot" style="background:${esc(c.accent)}"></i>${esc(brandLabel(c))}</button>`).join('')}
-    </div>` : '';
-
   root.innerHTML = `
-    ${welcome}${chips}
+    ${welcome}
     <div class="project-grid" id="grid">
       ${projects.map((p) => {
-        const c = clientFor(p);
         return `<article class="project-card" data-id="${p.id}">
           <a href="#/p/${p.id}" class="card-link">
             <div class="thumb"><img class="thumb-bg" alt="" aria-hidden="true" decoding="async"><img class="thumb-fg" alt="" decoding="async"></div>
             <div class="card-body"><h3>${esc(p.title || 'Untitled project')}</h3>
-            <p>${esc([state.clients.length > 1 ? brandLabel(c) : p.category, new Date(p.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })].filter(Boolean).join(' · '))}</p></div>
+            <p>${esc([p.category, new Date(p.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })].filter(Boolean).join(' · '))}</p></div>
           </a>
           <button class="icon-btn card-more" aria-label="Project options">${icon('ellipsis-vertical')}</button>
         </article>`;
       }).join('')}
     </div>
-    ${state.projects.length && !projects.length ? `<p class="muted center pad">No projects for this brand yet.</p>` : ''}
     <button class="fab" data-newpost>${icon('camera')}<span>New post</span></button>`;
 
   $$('[data-newpost]', root).forEach((b) => b.onclick = () => newPostFlow().catch((e) => toast(e.message)));
 
-  $$('[data-filter]', root).forEach((b) => b.onclick = () => { filter = b.dataset.filter; homeView(root); });
 
   for (const card of $$('.project-card', root)) {
     const p = state.projects.find((x) => x.id === card.dataset.id);

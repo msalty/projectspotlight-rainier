@@ -93,7 +93,6 @@ var ACTIONS = {
   putBlob: { lock: true, fn: putBlob_ },
   getBlob: { lock: false, fn: getBlob_ },
   putGraphic: { lock: false, fn: putGraphic_ },
-  aiWrite: { lock: false, fn: aiWrite_ },
   aiAnalyze: { lock: false, fn: aiAnalyze_ },
   aiStatus: { lock: false, fn: aiStatus_ },
   aiModels: { lock: false, fn: aiModels_ },
@@ -655,8 +654,12 @@ var DEFAULT_MARKETING_PROMPT = [
   '- The first line is the hook and shows before "more": a question, a surprising detail from the job, or the payoff.',
   '- Short paragraphs. Talk to the reader as "you".',
   '- Build trust: workmanship, safety, a clean job site, respect for the home.',
-  '- End with one clear call to action (call, text or message us). Mention offers such as free estimates only if the',
-  '  business lists them.',
+  '- End with one clear call to action (call, text or message us).',
+  '',
+  'What we offer',
+  '- Licensed & insured. Free estimates.',
+  '- Mention these when they fit. Never promise anything else (discounts, financing, response times) unless the',
+  '  owner\'s notes say so.',
   '',
   'Voice',
   '- Confident, friendly, local and proud of the work. Sound like the owner, not an ad agency.',
@@ -673,13 +676,8 @@ function marketingPrompt_() { return props_().getProperty('AI_MARKETING_PROMPT')
 // The fixed instructions plus the owner's marketing approach, which may not override them.
 function withMarketing_(system) {
   return system + '\n\nMarketing approach, set by the owner. Follow it for voice and persuasion, but the rules above always win:'
-    + ' never invent facts, offers, prices or guarantees, and keep every length limit.\n' + marketingPrompt_();
-}
-
-// Offers and promises the business has chosen to show (its badges): the only ones the copy may mention.
-function offersLine_(c) {
-  var offers = (c.offers || []).map(String).filter(Boolean).slice(0, 12);
-  return offers.length ? 'What the business offers (mention only these, if any): ' + offers.join(', ') : 'The business lists no special offers.';
+    + ' keep every length limit, and never invent facts, prices or guarantees, or any offer not named below or in the'
+    + ' owner\'s notes.\n' + marketingPrompt_();
 }
 
 // How many photos each layout needs and can show: [min, max].
@@ -729,7 +727,6 @@ function aiAnalyze_(req) {
   });
   if (!images.length && !req.notes) throw new Error('Add at least one photo.');
   var lines = ['Business: ' + (c.name || 'a local electrical contractor') + (c.serviceArea ? ', serving ' + c.serviceArea : '')];
-  lines.push(offersLine_(c));
   if (p.location) lines.push('Job town: ' + p.location + ' (you may mention the town, never an address)');
   if (req.kind) lines.push('The owner says this is a "' + req.kind + '" post.');
   lines.push('Owner\'s notes: ' + (req.notes || '(none: rely on the photos)'));
@@ -751,56 +748,6 @@ function aiAnalyze_(req) {
   var r = aiJson_(withMarketing_(ANALYZE_SYSTEM), lines.join('\n'), images, 'spotlight_post', schema);
   if (allowed.indexOf(r.json.template) < 0) r.json.template = 'rs-project';
   return { result: r.json, provider: r.provider, model: r.model };
-}
-
-// ---- legacy "Write it with AI" (title, description, caption from notes)
-
-var AI_SYSTEM = [
-  'You write social media copy for home-service contractors — electricians, plumbers, HVAC techs, roofers,',
-  'remodelers and similar trades — who post photos of jobs they just finished.',
-  'Write like a proud, trustworthy local tradesperson: clear, specific, plain English. Avoid hype and clichés.',
-  'Only state facts that are in the contractor\'s notes or clearly visible in the photos. Never invent brands,',
-  'model numbers, prices, timelines, permits, warranties or customer quotes; if something is unclear, stay general.',
-].join(' ');
-
-var AI_SCHEMA = {
-  type: 'object',
-  properties: {
-    title: { type: 'string', description: 'Headline for the graphic, 2-6 words' },
-    description: { type: 'string', description: '1-3 sentences, under 220 characters' },
-    category: { type: 'string', description: 'Short job type, e.g. "Panel Upgrade"' },
-    caption: { type: 'string', description: 'Social media caption without phone number or hashtags' },
-    hashtags: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['title', 'description', 'category', 'caption', 'hashtags'],
-  additionalProperties: false,
-};
-
-function aiPrompt_(req) {
-  var c = req.client || {}, p = req.project || {};
-  var lines = [
-    'Business: ' + (c.name || 'a local contractor') + (c.trade ? ' (' + c.trade + ')' : '') + (c.serviceArea ? ', serving ' + c.serviceArea : ''),
-  ];
-  if (p.location) lines.push('Job location: ' + p.location);
-  if (p.category) lines.push('Job type so far: ' + p.category);
-  if (p.title) lines.push('Current title: ' + p.title);
-  if (p.description) lines.push('Current description: ' + p.description);
-  lines.push('Contractor\'s notes: ' + (req.notes || '(none — rely on the photos and the details above)'));
-  lines.push('Tone: ' + (req.tone || 'professional'));
-  lines.push('');
-  lines.push('Write the copy for this before-and-after post:');
-  lines.push('- title: 2-6 words, headline style (it is printed large on the graphic).');
-  lines.push('- description: 1-3 sentences under 220 characters: what was done and why it matters to the homeowner.');
-  lines.push('- category: a short job type.');
-  lines.push('- caption: 2-4 short paragraphs for Instagram/Facebook, up to 3 emojis, ending with an invitation to get in touch. Do not include a phone number, website or hashtags — the app adds those.');
-  lines.push('- hashtags: 8-12 relevant hashtags, each starting with #, lowercase, including the trade, the job type and the town if known.');
-  return lines.join('\n');
-}
-
-function aiWrite_(req) {
-  var images = (req.images || []).slice(0, 2).map(function (img) { return { label: (img.label || 'Job') + ' photo', mime: img.mime, data: img.data }; });
-  var r = aiJson_(withMarketing_(AI_SYSTEM), aiPrompt_(req), images, 'post_copy', AI_SCHEMA);
-  return { copy: r.json, model: r.model, provider: r.provider };
 }
 
 /** Run this once from the editor after setting up a provider to check AI works. */

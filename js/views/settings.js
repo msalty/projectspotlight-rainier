@@ -72,7 +72,7 @@ export async function settingsView(root) {
     </section>`}
 
     <section class="card setting">
-      <div class="setting-head">${icon('briefcase')}<div><h3>Storage</h3><p class="muted" id="storageInfo">${state.projects.length} projects · ${state.clients.length} brand${state.clients.length === 1 ? '' : 's'} saved on this device.</p></div></div>
+      <div class="setting-head">${icon('briefcase')}<div><h3>Storage</h3><p class="muted" id="storageInfo">${state.projects.length} project${state.projects.length === 1 ? '' : 's'} saved on this device.</p></div></div>
       <button class="btn tonal" id="persistBtn">${icon('shield-check')}Keep my data safe on this device</button>
       <p class="muted small">Asks the browser not to clear your projects when space runs low.</p>
     </section>
@@ -321,7 +321,7 @@ export async function settingsView(root) {
     try {
       const data = JSON.parse(await f.text());
       if (data.app !== 'project-spotlight') throw new Error('This is not a Project Spotlight backup.');
-      if (!await confirmSheet('Restore this backup?', `${data.projects.length} projects and ${data.clients.length} brand(s) will be added. Items with the same ID are replaced.`, 'Restore', false)) return;
+      if (!await confirmSheet('Restore this backup?', `${data.projects.length} projects and the brand settings will be added. Items with the same ID are replaced.`, 'Restore', false)) return;
       for (const [k, v] of Object.entries(data.blobs || {})) await db.putBlob(await dataURLToBlob(v), k);
       for (const c of data.clients || []) await db.put('clients', c);
       for (const p of data.projects || []) await db.put('projects', p);

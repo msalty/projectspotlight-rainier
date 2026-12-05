@@ -67,7 +67,7 @@ export async function analyzeProject(p, client, { notes = '', kind = '', photos 
   onStep?.('Looking at your photos…');
   const res = await serverCall('aiAnalyze', {
     images, notes, kind,
-    client: { name: client.name, serviceArea: client.serviceArea, offers: client.badges || [] },
+    client: { name: client.name, serviceArea: client.serviceArea },
     project: { location: p.location },
   });
   onStep?.('Designing the post…');

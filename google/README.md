@@ -111,7 +111,7 @@ captions: the voice, what to emphasize and the call to action. It starts with a 
 default and is saved in the script (as `AI_MARKETING_PROMPT`), so it is the same on every device.
 **Reset to default** goes back to the built-in prompt. The post layouts, length limits and the rule
 against inventing facts, offers or prices are fixed and always win over the marketing prompt. The
-AI only mentions offers a brand shows as badges (for example "Free Estimates").
+AI only mentions offers named in the prompt's *What we offer* section or in your notes for a post.
 
 **Location lookups** ("Here" button, or GPS data in a photo) use Google's geocoder through the same
 script. Without Google Sync the app falls back to OpenStreetMap. Only the town and state are used.

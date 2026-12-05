@@ -1,7 +1,7 @@
 // "New post": snap or pick job photos, then let AI decide what they show and build the post.
 // The photos are saved into a new project first, so nothing is lost if the AI can't be reached.
 import { sheet, toast, pickFile, busy } from './ui.js';
-import { saveProject, defaultClientId } from './store.js';
+import { saveProject, brandId } from './store.js';
 import { newProject } from './presets.js';
 import { storePhotos } from './ai.js';
 import { placeName } from './location.js';
@@ -47,7 +47,7 @@ export async function newPostFlow() {
   const ov = busy(`Saving ${files.length} photo${files.length === 1 ? '' : 's'}…`);
   try {
     const photos = await storePhotos(files);
-    const p = newProject({ clientId: await defaultClientId() });
+    const p = newProject({ clientId: await brandId() });
     // Until the AI sorts them: first photo before, second after, the rest as extras.
     const [a, b, ...rest] = photos;
     p.photos = { before: a?.id || null, after: b?.id || null };

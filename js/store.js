@@ -6,17 +6,21 @@ import { scheduleSync, recordDeletion } from './sync.js';
 
 export const state = { clients: [], projects: [], pendingProject: null };
 
-// What a brand is called inside the app: its nickname, else the company name.
-export const brandLabel = (c) => (c && (c.label || c.name)) || 'Untitled brand';
-
 export async function loadAll() {
   [state.clients, state.projects] = await Promise.all([db.all('clients'), db.all('projects')]);
-  state.clients.sort((a, b) => brandLabel(a).localeCompare(brandLabel(b)));
   return state;
 }
 
+// The app has one brand: Rainier Electric. It is stored as a "clients" record for sync. If older
+// data holds more than one, the one most posts use (then the most recently edited) is the brand.
 const PLACEHOLDER = newClient({ id: '_none', name: '' });
-export const clientFor = (p) => state.clients.find((c) => c.id === p.clientId) || state.clients[0] || PLACEHOLDER;
+export function brand() {
+  if (!state.clients.length) return PLACEHOLDER;
+  const uses = (c) => state.projects.filter((p) => p.clientId === c.id).length;
+  return [...state.clients].sort((a, b) => uses(b) - uses(a) || b.updated - a.updated)[0];
+}
+// Every post is drawn with the brand.
+export const clientFor = () => brand();
 
 // A brand set up for Rainier Electric, with the bundled Bolt R logo (transparent PNG).
 export async function rainierClient(overrides = {}) {
@@ -28,14 +32,10 @@ export async function rainierClient(overrides = {}) {
   return newClient({ ...RAINIER_BRAND, logo, ...overrides });
 }
 
-// The brand a new project should use: the one asked for, else the most recently used, else a new
-// Rainier Electric brand.
-export async function defaultClientId(want) {
+// The brand's id, creating the Rainier Electric brand on first use.
+export async function brandId() {
   await loadAll();
-  if (state.clients.some((c) => c.id === want)) return want;
-  const recent = [...state.projects].sort((a, b) => b.updated - a.updated)[0];
-  const id = recent?.clientId || state.clients[0]?.id;
-  if (id) return id;
+  if (state.clients.length) return brand().id;
   const c = await rainierClient();
   await saveClient(c);
   return c.id;
@@ -79,7 +79,7 @@ export function thumbFor(p, width = 480) {
   if (!thumbs.has(key)) {
     const job = queue.then(async () => {
       const full = document.createElement('canvas');
-      await render(full, p, c, 0);
+      await render(full, p, c);
       const t = document.createElement('canvas');
       t.width = width;
       t.height = Math.round((full.height * width) / full.width);

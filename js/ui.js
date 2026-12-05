@@ -54,7 +54,7 @@ export function chrome({ title = '', back = null, actions = '', large = false, t
   const bar = $('#appbar');
   bar.className = 'appbar' + (large ? ' large' : '');
   bar.innerHTML = `
-    ${back ? `<a class="icon-btn" href="${back}" aria-label="Back">${icon('arrow-left')}</a>` : `<span class="brand-mark" aria-hidden="true"><img src="./icons/icon.svg" alt=""></span>`}
+    ${back ? `<a class="icon-btn" href="${back}" aria-label="Back">${icon('arrow-left')}</a>` : `<span class="brand-mark" aria-hidden="true"><img src="./icons/icon-192.png" alt=""></span>`}
     <div class="appbar-title"><h1>${esc(title)}</h1>${sub ? `<span class="appbar-sub" id="appbarSub">${sub}</span>` : '<span class="appbar-sub" id="appbarSub"></span>'}</div>
     <div class="appbar-actions">${actions}</div>`;
   const tabs = $('#tabbar');
