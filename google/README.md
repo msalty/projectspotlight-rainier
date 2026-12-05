@@ -104,6 +104,15 @@ To force one, add `AI_PROVIDER` = `chatgpt`, `openai` or `claude`. Optional mode
 `AI_MODEL_CHATGPT` (also settable in the app), `AI_MODEL_OPENAI` (default `gpt-5-mini`) and
 `CLAUDE_MODEL` (default `claude-opus-5`).
 
+### Marketing prompt
+
+**Settings → Marketing prompt** in the app controls how the AI writes titles, descriptions and
+captions: the voice, what to emphasize and the call to action. It starts with a sales-focused
+default and is saved in the script (as `AI_MARKETING_PROMPT`), so it is the same on every device.
+**Reset to default** goes back to the built-in prompt. The post layouts, length limits and the rule
+against inventing facts, offers or prices are fixed and always win over the marketing prompt. The
+AI only mentions offers a brand shows as badges (for example "Free Estimates").
+
 **Location lookups** ("Here" button, or GPS data in a photo) use Google's geocoder through the same
 script. Without Google Sync the app falls back to OpenStreetMap. Only the town and state are used.
 

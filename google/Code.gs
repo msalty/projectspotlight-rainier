@@ -98,6 +98,7 @@ var ACTIONS = {
   aiStatus: { lock: false, fn: aiStatus_ },
   aiModels: { lock: false, fn: aiModels_ },
   aiSetModel: { lock: false, fn: aiSetModel_ },
+  aiSetMarketing: { lock: false, fn: aiSetMarketing_ },
   chatgptStart: { lock: false, fn: chatgptStart_ },
   chatgptFinish: { lock: false, fn: chatgptFinish_ },
   chatgptSignOut: { lock: false, fn: chatgptSignOut_ },
@@ -423,6 +424,7 @@ function aiStatus_() {
     chatgpt: { connected: !!c.refresh_token, plan: !!c.plan, email: c.email || '', registered: !!c.client_id, model: props_().getProperty('AI_MODEL_CHATGPT') || '' },
     model: '',
     usageUrl: USAGE_URL,
+    marketing: { prompt: marketingPrompt_(), custom: !!props_().getProperty('AI_MARKETING_PROMPT'), defaultPrompt: DEFAULT_MARKETING_PROMPT },
   };
   try { if (provider) out.model = modelFor_(provider); } catch (e) { out.modelError = String(e.message || e); }
   return out;
@@ -440,6 +442,17 @@ function aiSetModel_(req) {
   if (!key) throw new Error('Unknown provider');
   if (req.model) props_().setProperty(key, String(req.model)); else props_().deleteProperty(key);
   return { model: modelFor_(req.provider) };
+}
+
+// The owner's marketing prompt, edited in the app's Settings → Marketing prompt. Clearing it, or
+// saving the default unchanged, goes back to DEFAULT_MARKETING_PROMPT (so future improvements to the
+// default reach owners who never customized it).
+function aiSetMarketing_(req) {
+  var text = String(req.prompt || '').replace(/\r\n?/g, '\n').trim();
+  if (text.length > MARKETING_MAX) throw new Error('The marketing prompt is too long (' + text.length + ' of ' + MARKETING_MAX + ' characters).');
+  if (!text || text === DEFAULT_MARKETING_PROMPT) props_().deleteProperty('AI_MARKETING_PROMPT');
+  else props_().setProperty('AI_MARKETING_PROMPT', text);
+  return { prompt: marketingPrompt_(), custom: !!props_().getProperty('AI_MARKETING_PROMPT') };
 }
 
 // ---- model calls
@@ -619,6 +632,56 @@ var ANALYZE_SYSTEM = [
   '- Use "" or [] for fields that do not apply to the chosen kind. The owner\'s notes override what the photos suggest.',
 ].join('\n');
 
+// How the copy sells: the editable part of the instructions. Everything in ANALYZE_SYSTEM (post kinds,
+// layouts, lengths, never inventing facts) stays fixed so posts always fit and stay honest.
+var DEFAULT_MARKETING_PROMPT = [
+  'Goal: every post should make a homeowner or business owner in our service area trust us and want to call.',
+  'Write to win jobs, not just to describe them.',
+  '',
+  'Titles',
+  '- Lead with the result the customer gets, not the task: safety, comfort, savings, reliability, peace of mind.',
+  '- Concrete and punchy, no filler. "No More Tripped Breakers" beats "Electrical Work Completed".',
+  '',
+  'Descriptions',
+  '- Problem, then what we did, then why it matters to the customer, in plain words.',
+  '- Use one specific detail from the photos (neat wiring, a labeled panel, new fixtures) as proof of quality.',
+  '- Mention the town naturally when it is known: local posts earn more trust and reach.',
+  '',
+  'Hazard posts',
+  '- Create urgency without scare tactics: say what could really happen (fire, shock, outages) and that it is fixable.',
+  '- Make calling a qualified electrician the obvious next step.',
+  '',
+  'Captions',
+  '- The first line is the hook and shows before "more": a question, a surprising detail from the job, or the payoff.',
+  '- Short paragraphs. Talk to the reader as "you".',
+  '- Build trust: workmanship, safety, a clean job site, respect for the home.',
+  '- End with one clear call to action (call, text or message us). Mention offers such as free estimates only if the',
+  '  business lists them.',
+  '',
+  'Voice',
+  '- Confident, friendly, local and proud of the work. Sound like the owner, not an ad agency.',
+  '- No hype or cliches ("best in town", "look no further", "second to none"), no ALL-CAPS sentences, and no false',
+  '  urgency like "limited time" unless the owner says so.',
+  '',
+  'Hashtags',
+  '- Mix local tags (town, county, state), service tags and a couple of broad ones.',
+].join('\n');
+var MARKETING_MAX = 3000; // Script properties hold at most 9 KB per value.
+
+function marketingPrompt_() { return props_().getProperty('AI_MARKETING_PROMPT') || DEFAULT_MARKETING_PROMPT; }
+
+// The fixed instructions plus the owner's marketing approach, which may not override them.
+function withMarketing_(system) {
+  return system + '\n\nMarketing approach, set by the owner. Follow it for voice and persuasion, but the rules above always win:'
+    + ' never invent facts, offers, prices or guarantees, and keep every length limit.\n' + marketingPrompt_();
+}
+
+// Offers and promises the business has chosen to show (its badges): the only ones the copy may mention.
+function offersLine_(c) {
+  var offers = (c.offers || []).map(String).filter(Boolean).slice(0, 12);
+  return offers.length ? 'What the business offers (mention only these, if any): ' + offers.join(', ') : 'The business lists no special offers.';
+}
+
 // How many photos each layout needs and can show: [min, max].
 var TEMPLATE_PHOTOS = { 'rs-hazard': [1, 3], 'rs-watch': [1, 2], 'rs-project': [1, 2], 'rs-split': [2, 2], 'rs-review': [0, 1] };
 
@@ -666,6 +729,7 @@ function aiAnalyze_(req) {
   });
   if (!images.length && !req.notes) throw new Error('Add at least one photo.');
   var lines = ['Business: ' + (c.name || 'a local electrical contractor') + (c.serviceArea ? ', serving ' + c.serviceArea : '')];
+  lines.push(offersLine_(c));
   if (p.location) lines.push('Job town: ' + p.location + ' (you may mention the town, never an address)');
   if (req.kind) lines.push('The owner says this is a "' + req.kind + '" post.');
   lines.push('Owner\'s notes: ' + (req.notes || '(none: rely on the photos)'));
@@ -684,7 +748,7 @@ function aiAnalyze_(req) {
   lines.push('', 'Decide the post kind and template, assign every photo, and write the post.');
   var schema = JSON.parse(JSON.stringify(ANALYZE_SCHEMA));
   schema.properties.template.enum = allowed;
-  var r = aiJson_(ANALYZE_SYSTEM, lines.join('\n'), images, 'spotlight_post', schema);
+  var r = aiJson_(withMarketing_(ANALYZE_SYSTEM), lines.join('\n'), images, 'spotlight_post', schema);
   if (allowed.indexOf(r.json.template) < 0) r.json.template = 'rs-project';
   return { result: r.json, provider: r.provider, model: r.model };
 }
@@ -735,7 +799,7 @@ function aiPrompt_(req) {
 
 function aiWrite_(req) {
   var images = (req.images || []).slice(0, 2).map(function (img) { return { label: (img.label || 'Job') + ' photo', mime: img.mime, data: img.data }; });
-  var r = aiJson_(AI_SYSTEM, aiPrompt_(req), images, 'post_copy', AI_SCHEMA);
+  var r = aiJson_(withMarketing_(AI_SYSTEM), aiPrompt_(req), images, 'post_copy', AI_SCHEMA);
   return { copy: r.json, model: r.model, provider: r.provider };
 }
 

@@ -525,6 +525,10 @@ button.fab { border: 0; font: inherit; font-weight: 800; cursor: pointer; }
 .ai-card .muted.small a { text-decoration: underline; font-weight: 700; color: var(--ink); }
 .ai-using { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #16a34a 12%, var(--surface)); }
 .ai-using .i { color: #16a34a; margin-top: 2px; }
+.mkt-state { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; font-weight: 600; }
+.mkt-state .i { width: 16px; height: 16px; color: var(--muted); }
+.mkt-text { width: 100%; min-height: 260px; resize: vertical; font-size: 14px; line-height: 1.45; }
+.mkt-count { margin: 4px 0 10px; text-align: right; }
 .siwc { display: grid; gap: 10px; margin-bottom: 8px; }
 .siwc h4 { margin: 0; font-size: 15px; }
 .siwc .muted.small, .siwc .field-warn { margin: 0; }

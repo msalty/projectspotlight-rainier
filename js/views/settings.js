@@ -34,6 +34,13 @@ export async function settingsView(root) {
       <div id="aiBody">${connected ? '<p class="muted small">Checking…</p>' : '<p class="muted small">AI runs through your Google script, so first connect <b>Google Sync</b> below.</p>'}</div>
     </section>
 
+    ${connected ? `
+    <section class="card setting" id="mktCard" hidden>
+      <div class="setting-head">${icon('megaphone')}<div><h3>Marketing prompt</h3>
+        <p class="muted">How the AI writes titles, descriptions and captions to win jobs. Edit it to change the voice, what to emphasize or the call to action. Layouts, length limits and the rule against inventing facts stay fixed, so posts always fit and stay honest.</p></div></div>
+      <div id="mktBody"></div>
+    </section>` : ''}
+
     <section class="card setting" id="syncCard">
       <div class="setting-head">${icon(connected ? 'cloud' : 'cloud-off')}<div><h3>Google Sync</h3>
         <p class="muted">${connected
@@ -88,6 +95,7 @@ export async function settingsView(root) {
     if (!body) return;
     const st = await aiStatus({ fresh: true });
     if (st.off === 'outdated') { paintOutdated(body); return; }
+    paintMarketing(st);
     const c = st.chatgpt || {};
     const pending = await hasPendingSignIn();
     const using = st.provider ? `<p class="ai-using">${icon('check')}<span>AI is on, using <b>${esc(PROVIDER_LABEL[st.provider])}</b>${st.model ? ` · ${esc(st.model)}` : ''}.</span></p>` : '';
@@ -162,10 +170,59 @@ export async function settingsView(root) {
     }
   }
 
-  // The connected Google script predates AI: walk through updating it (same URL, nothing to reconnect).
-  function paintOutdated(body) {
+  // ---- Marketing prompt (kept in the Google script, so it is the same on every device)
+  function paintMarketing(st) {
+    const card = $('#mktCard', root), body = $('#mktBody', root);
+    if (!card) return;
+    card.hidden = false;
+    if (!st.marketing) { paintOutdated(body, 'Update your Google script to edit the marketing prompt.'); return; }
+    const m = st.marketing;
+    let saved = m.prompt;
     body.innerHTML = `
-      <p class="field-warn">Your Google script needs a one-time update before AI and ChatGPT sign-in can be used.</p>
+      <p class="mkt-state small" id="mktState"></p>
+      <textarea id="mktText" class="mkt-text" rows="14" spellcheck="true" maxlength="3000">${esc(saved)}</textarea>
+      <p class="muted small mkt-count" id="mktCount"></p>
+      <div class="row gap wrap">
+        <button class="btn primary" id="mktSave">${icon('check')}Save prompt</button>
+        <button class="btn text" id="mktReset">${icon('undo-2')}Reset to default</button>
+      </div>`;
+    const ta = $('#mktText', root);
+    const paint = () => {
+      const v = ta.value.trim();
+      const dirty = v !== saved.trim();
+      const isDefault = v === m.defaultPrompt.trim();
+      $('#mktState', root).innerHTML = dirty ? `${icon('pencil')}<span>Unsaved changes</span>`
+        : isDefault ? `${icon('sparkles')}<span>Using the default prompt</span>` : `${icon('check')}<span>Using your custom prompt</span>`;
+      $('#mktCount', root).textContent = `${ta.value.length} / 3000 characters`;
+      $('#mktSave', root).disabled = !dirty;
+      $('#mktReset', root).hidden = isDefault;
+    };
+    ta.oninput = paint;
+    paint();
+    $('#mktSave', root).onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await serverCall('aiSetMarketing', { prompt: ta.value });
+        saved = res.prompt; ta.value = saved;
+        forgetAiStatus();
+        toast(res.custom ? 'Marketing prompt saved' : 'Using the default prompt');
+      } catch (err) { toast(err.message); }
+      paint();
+    };
+    $('#mktReset', root).onclick = async () => {
+      if (ta.value.trim() !== saved.trim() || m.defaultPrompt.trim() !== saved.trim()) {
+        if (!await confirmSheet('Reset the marketing prompt?', 'Your edits are replaced with the default prompt. Save to apply it.', 'Reset', false)) return;
+      }
+      ta.value = m.defaultPrompt; paint(); ta.focus();
+    };
+  }
+
+  // The connected Google script is older than this app: walk through updating it (same URL, nothing
+  // to reconnect).
+  function paintOutdated(body, message = 'Your Google script needs a one-time update before AI and ChatGPT sign-in can be used.') {
+    body.innerHTML = `
+      <p class="field-warn">${esc(message)}</p>
       <ol class="howto">
         <li>Tap <b>Copy new script code</b> below.</li>
         <li>Open your Google Sheet → <b>Extensions → Apps Script</b>. Select everything in <code>Code.gs</code>, paste over it, and click <b>Save</b>.</li>
@@ -178,11 +235,11 @@ export async function settingsView(root) {
         <button class="btn primary" id="copyGs">${icon('copy')}Copy new script code</button>
         <button class="btn tonal" id="aiRecheck">${icon('refresh-cw')}Check again</button>
       </div>`;
-    $('#copyGs', root).onclick = async () => {
+    $('#copyGs', body).onclick = async () => {
       try { await navigator.clipboard.writeText(await scriptSource()); toast('Script code copied — paste it into Code.gs'); }
       catch (err) { toast(err.message.includes('script code') ? err.message : 'Copy failed — open google/Code.gs from the app’s GitHub repository instead.'); }
     };
-    $('#aiRecheck', root).onclick = () => { forgetAiStatus(); body.innerHTML = '<p class="muted small">Checking…</p>'; paintAi().catch((e) => { body.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; }); };
+    $('#aiRecheck', body).onclick = () => { forgetAiStatus(); $('#aiBody', root).innerHTML = '<p class="muted small">Checking…</p>'; paintAi().catch((e) => { body.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; }); };
   }
 
   // ---- Google Sync
