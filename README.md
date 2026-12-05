@@ -4,8 +4,9 @@ A Rainier Electric edition of Project Spotlight: a mobile-first, installable web
 photos into branded marketing posts for [Rainier Electric](https://www.rainierelectricpa.com).
 
 **Snap it, AI builds the post.** Take or pick one or more photos. AI looks at them, decides what they show
-(an electrical hazard or code violation, a before & after, a finished job, work in progress, or a
-photo/screenshot of a customer review) and writes everything on the graphic: headline, title, photo
+(an electrical hazard or code violation, a before & after, a problem found and fixed, a finished job,
+work in progress, or a photo/screenshot of a customer review; or a service promo or safety tips when
+you ask for one) and writes everything on the graphic: headline, title, photo
 tags, risks, fixes, call-out, caption and hashtags. The AI runs on the owner's **ChatGPT plan** via
 Sign in with ChatGPT (or an OpenAI / Claude API key) through the Google script. Photos are never
 altered; the design comes from the Rainier house templates.
@@ -16,6 +17,12 @@ altered; the design comes from the Rainier house templates.
   green *The Solution* box and a yellow call-out.
 - **Hazard: Watch Out**: "If you see this" layout with *Real photo* tags, *Potential risks* and a red call-out.
 - **Project Spotlight**: big main photo with a framed inset, title, subtitle, description and sign-off.
+- **Found & Fixed**: the problem (red *Found* tag) next to the repair (green *Fixed* tag), with
+  *What we found* and *What we fixed* lists.
+- **Service Promo**: sells a service (EV chargers, generators, panel upgrades): one photo, a title,
+  yellow-check benefits and a yellow call-to-action bar with the phone number.
+- **Safety Tips**: numbered tips on a topic, an optional photo and a yellow call-out. Works without
+  job photos.
 - **Rainier Before & After** and **Customer Review**.
 
 All share the blue-and-yellow frame: RAINIER/ELECTRIC wordmark with the R-bolt logo, the two-line italic

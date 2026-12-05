@@ -15,7 +15,10 @@ let lastTab = 'photos';
 const touchUI = matchMedia('(pointer: coarse)').matches;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-const KIND_LABEL = { hazard: 'hazard spotlight', before_after: 'before & after', project: 'project spotlight', in_progress: 'work-in-progress', review: 'customer review', other: 'project' };
+const KIND_LABEL = {
+  hazard: 'hazard spotlight', before_after: 'before & after', fixed: 'found & fixed', project: 'project spotlight', in_progress: 'work-in-progress',
+  promo: 'service promo', tips: 'safety tips', review: 'customer review', other: 'project',
+};
 
 export async function editorView(root, id, query = '') {
   await loadAll();
@@ -611,28 +614,32 @@ export async function editorView(root, id, query = '') {
     const box = $('#rsFields', root);
     const t = p.template;
     const hazard = t === 'rs-hazard' || t === 'rs-watch';
-    const keys = hazard ? photoKeys(p).slice(0, t === 'rs-hazard' ? 3 : 2) : [];
+    const fixed = t === 'rs-fixed', promo = t === 'rs-promo', tips = t === 'rs-tips';
+    const keys = hazard ? photoKeys(p).slice(0, t === 'rs-hazard' ? 3 : 2) : fixed ? ['before', 'after'].filter((k) => p.photos[k]) : [];
+    const tagHint = (k) => fixed ? (k === 'after' ? 'Fixed' : 'Found') : t === 'rs-watch' ? 'Real photo' : 'Open splice';
     box.innerHTML = `
       ${t !== 'rs-review' ? `<label class="field"><span>${t === 'rs-watch' ? 'Second headline line' : 'Subtitle'} <small>printed in yellow under the title</small></span>
-        <input data-rk="subtitle" autocomplete="off" placeholder="${t === 'rs-watch' ? 'If you see this' : 'On a new construction home'}" value="${esc(p.subtitle)}"></label>` : ''}
+        <input data-rk="subtitle" autocomplete="off" placeholder="${t === 'rs-watch' ? 'If you see this' : promo ? 'Charge at home overnight' : tips ? 'Optional' : 'On a new construction home'}" value="${esc(p.subtitle)}"></label>` : ''}
       ${t === 'rs-project' || t === 'rs-split' ? `<label class="field"><span>Sign-off <small>script line</small></span>
         <input data-rk="signoff" autocomplete="off" placeholder="Looking forward to the trim out!" value="${esc(p.signoff)}"></label>` : ''}
       <label class="field"><span>Header line <small>small text under the header title</small></span>
-        <input data-rk="kicker" autocomplete="off" placeholder="${hazard ? 'See it. Know it. Stay safe.' : 'Optional'}" value="${esc(p.kicker)}"></label>
+        <input data-rk="kicker" autocomplete="off" placeholder="${hazard ? 'See it. Know it. Stay safe.' : fixed ? 'Found it. Fixed it. Safe again.' : tips ? 'Stay safe. Stay powered.' : 'Optional'}" value="${esc(p.kicker)}"></label>
+      ${promo || tips ? `<label class="field"><span>${promo ? 'Benefits' : 'Tips'} <small>one per line${tips ? ', numbered on the post' : ''}</small></span>
+        <textarea data-rl="points" rows="4" placeholder="${promo ? 'Charge overnight at home' : 'Never overload outlets or power strips'}">${esc(lines(p.points))}</textarea></label>` : ''}
       ${keys.length ? `<h3 class="pane-h">Photo tags</h3><div class="mark-list">${keys.map((k, i) => `
         <div class="mark-row" data-mk="${esc(k)}">
           <img alt="" data-mimg="${esc(k)}">
           <div class="mark-fields">
-            <input data-mf="label" placeholder="${t === 'rs-watch' ? 'Real photo' : 'Open splice'}" autocomplete="off" value="${esc(p.marks[k]?.label)}" aria-label="Tag for photo ${i + 1}">
+            <input data-mf="label" placeholder="${tagHint(k)}" autocomplete="off" value="${esc(p.marks[k]?.label)}" aria-label="Tag for photo ${i + 1}">
             ${t === 'rs-hazard' ? `<input data-mf="caption" placeholder="One sentence about what's wrong" autocomplete="off" value="${esc(p.marks[k]?.caption)}" aria-label="Caption for photo ${i + 1}">` : ''}
           </div>
         </div>`).join('')}</div>` : ''}
-      ${hazard ? `<label class="field"><span>${t === 'rs-hazard' ? 'The risks' : 'Potential risks'} <small>one per line</small></span>
-        <textarea data-rl="risks" rows="4" placeholder="Shock and fire hazard">${esc(lines(p.risks))}</textarea></label>` : ''}
-      ${t === 'rs-hazard' ? `<label class="field"><span>The solution <small>one per line</small></span>
-        <textarea data-rl="solutions" rows="4" placeholder="Install covers on all electrical boxes">${esc(lines(p.solutions))}</textarea></label>` : ''}
-      ${hazard ? `<label class="field"><span>Call-out box</span>
-        <input data-rk="callout" autocomplete="off" placeholder="If you see these issues, call a qualified electrician." value="${esc(p.callout)}"></label>` : ''}
+      ${hazard || fixed ? `<label class="field"><span>${fixed ? 'What we found' : t === 'rs-hazard' ? 'The risks' : 'Potential risks'} <small>one per line</small></span>
+        <textarea data-rl="risks" rows="4" placeholder="${fixed ? 'Outlet melted from a loose connection' : 'Shock and fire hazard'}">${esc(lines(p.risks))}</textarea></label>` : ''}
+      ${t === 'rs-hazard' || fixed ? `<label class="field"><span>${fixed ? 'What we fixed' : 'The solution'} <small>one per line</small></span>
+        <textarea data-rl="solutions" rows="4" placeholder="${fixed ? 'Replaced it with a new tamper-resistant outlet' : 'Install covers on all electrical boxes'}">${esc(lines(p.solutions))}</textarea></label>` : ''}
+      ${hazard || promo || tips ? `<label class="field"><span>${promo ? 'Call to action <small>printed next to the phone number</small>' : 'Call-out box'}</span>
+        <input data-rk="callout" autocomplete="off" placeholder="${promo ? 'Call us today' : tips ? 'Questions? Give us a call.' : 'If you see these issues, call a qualified electrician.'}" value="${esc(p.callout)}"></label>` : ''}
       ${t === 'rs-review' ? `
         <label class="field"><span>Customer review</span><textarea data-rv="text" rows="4" placeholder="Paste or type the review…">${esc(p.review.text)}</textarea></label>
         <div class="two">
@@ -666,7 +673,17 @@ export async function editorView(root, id, query = '') {
     $$('[data-psize]', root).forEach((seg) => $$('[data-v]', seg).forEach((b) => b.classList.toggle('on', b.dataset.v === (p[seg.dataset.psize] || ''))));
     $('[data-size-row="logoSize"]', root).hidden = !p.show.logo;
   }
-  $$('[data-tpl]', root).forEach((b) => b.onclick = () => { p.template = b.dataset.tpl; syncDesign(); renderRsFields(); renderSlots(); changed(); });
+  // A stock headline follows the layout (Safety Tips → "Safety Tips"); one the owner typed is kept.
+  const LAYOUT_HEADLINE = { 'rs-hazard': 'Hazard Spotlight', 'rs-watch': 'Hazard Spotlight', 'rs-fixed': 'Found & Fixed', 'rs-promo': 'Service Spotlight', 'rs-tips': 'Safety Tips', 'rs-review': 'Customer Review' };
+  $$('[data-tpl]', root).forEach((b) => b.onclick = () => {
+    p.template = b.dataset.tpl;
+    if (!p.headline || HEADLINE_TAGS.includes(p.headline)) {
+      const own = LAYOUT_HEADLINE[p.template];
+      p.headline = own || (!p.headline || Object.values(LAYOUT_HEADLINE).includes(p.headline) ? 'Project Spotlight' : p.headline);
+      $('#fHeadline', root).value = p.headline;
+    }
+    syncDesign(); renderRsFields(); renderSlots(); changed();
+  });
   $$('[data-size]', root).forEach((b) => b.onclick = () => { p.size = b.dataset.size; syncDesign(); changed(); thumbsLater(0); });
   $$('[data-psize]', root).forEach((seg) => seg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-v]');

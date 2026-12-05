@@ -13,12 +13,19 @@ export const POST_KINDS = [
   ['', 'Let AI decide'],
   ['hazard', 'Hazard'],
   ['before_after', 'Before & after'],
+  ['fixed', 'Found & fixed'],
   ['project', 'Finished job'],
   ['in_progress', 'In progress'],
+  ['promo', 'Service promo'],
+  ['tips', 'Safety tips'],
   ['review', 'Review'],
 ];
 
-const TEMPLATE_FOR = { hazard: 'rs-hazard', before_after: 'rs-split', project: 'rs-project', in_progress: 'rs-project', review: 'rs-review', other: 'rs-project' };
+const TEMPLATE_FOR = {
+  hazard: 'rs-hazard', before_after: 'rs-split', fixed: 'rs-fixed', project: 'rs-project', in_progress: 'rs-project',
+  promo: 'rs-promo', tips: 'rs-tips', review: 'rs-review', other: 'rs-project',
+};
+const HEADLINE_FOR = { hazard: 'Hazard Spotlight', fixed: 'Found & Fixed', promo: 'Service Spotlight', tips: 'Safety Tips', review: 'Customer Review' };
 const MAX_PHOTOS = 8;
 
 let statusCache = null;
@@ -81,7 +88,7 @@ const listOf = (a) => (Array.isArray(a) ? a : []).map(clean).filter(Boolean).sli
 // Maps the AI result onto the project. `list` is the photos in the order they were sent (Photo 1…n).
 export function applyAnalysis(p, r, list, client) {
   const kind = TEMPLATE_FOR[r.kind] ? r.kind : 'project';
-  let template = ['rs-hazard', 'rs-watch', 'rs-project', 'rs-split', 'rs-review'].includes(r.template) ? r.template : TEMPLATE_FOR[kind];
+  let template = r.template && templateById(r.template).id === r.template ? r.template : TEMPLATE_FOR[kind];
   // Never a layout that needs more photos than there are (e.g. Before & After from a single photo).
   const fits = (id) => fitsPhotos(templateById(id), list.length);
   if (!fits(template)) template = [TEMPLATE_FOR[kind], 'rs-project'].find(fits);
@@ -99,9 +106,11 @@ export function applyAnalysis(p, r, list, client) {
   const shown = (o) => o.role !== 'skip' && o.role !== 'review';
   let before = null, after = null;
   const lead = [];
-  if (template === 'rs-split') {
-    before = take((o) => o.role === 'before') || take(shown);
+  if (template === 'rs-split' || template === 'rs-fixed') {
+    before = take((o) => o.role === 'before' || o.role === 'hazard') || take(shown);
     after = take((o) => o.role === 'after') || take(shown);
+  } else if (template === 'rs-promo' || template === 'rs-tips') {
+    after = take((o) => o.role === 'main') || take(shown) || (template === 'rs-promo' ? take(() => true) : null);
   } else if (template === 'rs-hazard' || template === 'rs-watch') {
     const max = template === 'rs-hazard' ? 3 : 2;
     const picks = [];
@@ -156,7 +165,7 @@ export function applyAnalysis(p, r, list, client) {
     marks,
     adjust,
     photoMeta: meta,
-    headline: clean(r.headline) || (kind === 'hazard' ? 'Hazard Spotlight' : kind === 'review' ? 'Customer Review' : 'Project Spotlight'),
+    headline: clean(r.headline) || HEADLINE_FOR[kind] || 'Project Spotlight',
     kicker: clean(r.kicker),
     title: clean(r.title) || p.title,
     subtitle: clean(r.subtitle),
@@ -165,6 +174,7 @@ export function applyAnalysis(p, r, list, client) {
     category: clean(r.category) || p.category,
     risks: listOf(r.risks),
     solutions: listOf(r.solutions),
+    points: listOf(r.points),
     callout: clean(r.callout),
     review: {
       text: clean(review.text), name: clean(review.name),

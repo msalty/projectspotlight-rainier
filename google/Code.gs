@@ -604,12 +604,26 @@ var ANALYZE_SYSTEM = [
   '  subtitle "If you see this", a 2-3 sentence description of what is wrong, 3-4 risks, callout). Headline "Hazard Spotlight",',
   '  kicker "See it. Know it. Stay safe."',
   '- before_after: the same area before and after the work. Template "rs-split". Roles "before" and "after".',
+  '- fixed: a repair or troubleshooting call where the photos show the problem we found and the repair (a burnt outlet replaced,',
+  '  a melted breaker swapped, a bad splice redone). Template "rs-fixed": the problem photo is role "before" with a 1-2 word label',
+  '  ("FOUND" or the problem, e.g. "MELTED OUTLET"), the repair photo is "after" ("FIXED" or e.g. "NEW GFCI"). risks: 2-4 lines on',
+  '  what was wrong and why it mattered; solutions: 2-4 lines on what we did. Headline "Found & Fixed", kicker "Found it. Fixed it.',
+  '  Safe again." Prefer fixed over before_after when the story is a problem solved rather than an upgrade.',
   '- project: finished work with no before photo. Template "rs-project": the best wide shot is "main", a close-up is "detail".',
   '- in_progress: work underway (rough-in, trenching, a panel half done). Template "rs-project"; the signoff looks ahead,',
   '  e.g. "Looking forward to the trim out!"',
   '- review: a screenshot or photo of a customer review (Google, Facebook, Yelp, Nextdoor, a text message). Template "rs-review",',
   '  headline "Customer Review", kicker like "5-Star Google Review". Copy the review words exactly (shorten only by cutting whole',
   '  sentences, to under 320 characters); the reviewer as first name plus last initial; stars as shown (default 5); source.',
+  '- promo: the owner wants to sell a service (an EV charger, a generator, a panel upgrade, lighting), said in the notes or the',
+  '  post kind. Template "rs-promo" with the best photo of that service as "main". headline "Service Spotlight" or the service',
+  '  (e.g. "EV Chargers"); title: the service or the payoff; subtitle: who it is for or the benefit; points: 3-4 customer benefits',
+  '  of that service (under 45 characters each, general truths only, no numbers you were not given); callout: a short invitation',
+  '  under 40 characters like "Ready to charge at home?" (the phone number is printed next to it).',
+  '- tips: an educational safety post, when the owner asks for tips or the notes name a safety topic. Template "rs-tips";',
+  '  an optional photo as "main". headline "Safety Tips"; kicker like "Stay safe. Stay powered."; title: the topic (e.g. "Outlet',
+  '  safety"); subtitle optional; points: 3-5 numbered tips a homeowner can act on (under 60 characters each, accurate and',
+  '  widely accepted advice only); callout under 50 characters, e.g. "Questions? Give us a call."',
   '- other: anything else electrical worth posting; use "rs-project".',
   'Headlines for project, in_progress and before_after: "Project Spotlight" (or "Before & After" for before_after if it reads better).',
   '',
@@ -625,6 +639,8 @@ var ANALYZE_SYSTEM = [
   '- description: 1-3 sentences, under 260 characters. signoff: optional upbeat script line under 40 characters, or "".',
   '- labels: 1-3 words. captions: one sentence under 110 characters. risks and solutions: each under 70 characters.',
   '- callout: under 70 characters, e.g. "If you see these issues, call a qualified electrician."',
+  '- points (promo and tips only): short lines, each one a single idea, no ending period.',
+  '- Promo posts may only name offers listed under "What we offer" in the marketing approach or in the owner\'s notes.',
   '- Never include street addresses, house numbers, license plates or customers\' full names. Never mention AI.',
   '- caption: a 2-4 short paragraph Instagram/Facebook caption with up to 3 emojis, ending with an invitation to reach out.',
   '  No phone number, website or hashtags (the app adds them). hashtags: 8-12, lowercase, starting with #.',
@@ -681,14 +697,17 @@ function withMarketing_(system) {
 }
 
 // How many photos each layout needs and can show: [min, max].
-var TEMPLATE_PHOTOS = { 'rs-hazard': [1, 3], 'rs-watch': [1, 2], 'rs-project': [1, 2], 'rs-split': [2, 2], 'rs-review': [0, 1] };
+var TEMPLATE_PHOTOS = {
+  'rs-hazard': [1, 3], 'rs-watch': [1, 2], 'rs-project': [1, 2], 'rs-split': [2, 2], 'rs-review': [0, 1],
+  'rs-fixed': [1, 2], 'rs-promo': [1, 1], 'rs-tips': [0, 1],
+};
 
 var ANALYZE_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['kind', 'template', 'headline', 'kicker', 'title', 'subtitle', 'description', 'signoff', 'category', 'photos', 'risks', 'solutions', 'callout', 'review', 'caption', 'hashtags'],
+  required: ['kind', 'template', 'headline', 'kicker', 'title', 'subtitle', 'description', 'signoff', 'category', 'photos', 'risks', 'solutions', 'points', 'callout', 'review', 'caption', 'hashtags'],
   properties: {
-    kind: { type: 'string', enum: ['hazard', 'before_after', 'project', 'in_progress', 'review', 'other'] },
-    template: { type: 'string', enum: ['rs-hazard', 'rs-watch', 'rs-project', 'rs-split', 'rs-review'] },
+    kind: { type: 'string', enum: ['hazard', 'before_after', 'fixed', 'project', 'in_progress', 'promo', 'tips', 'review', 'other'] },
+    template: { type: 'string', enum: Object.keys(TEMPLATE_PHOTOS) },
     headline: { type: 'string' },
     kicker: { type: 'string' },
     title: { type: 'string' },
@@ -710,6 +729,7 @@ var ANALYZE_SCHEMA = {
     },
     risks: { type: 'array', items: { type: 'string' } },
     solutions: { type: 'array', items: { type: 'string' } },
+    points: { type: 'array', items: { type: 'string' } },
     callout: { type: 'string' },
     review: {
       type: 'object', additionalProperties: false, required: ['text', 'name', 'stars', 'source'],
@@ -739,7 +759,8 @@ function aiAnalyze_(req) {
       'template "rs-project" and role "main". If it shows several hazards, "rs-hazard" with one photo is fine.');
   } else if (n > 1) {
     lines.push('There are ' + n + ' photos. Prefer a layout that shows as many of the useful ones as possible',
-      '(rs-hazard shows up to 3, rs-watch 2, rs-split 2, rs-project 2: a main photo and an inset). Use rs-review only for a review.');
+      '(rs-hazard shows up to 3, rs-watch 2, rs-split 2, rs-fixed 2, rs-project 2: a main photo and an inset; rs-promo and',
+      'rs-tips show 1). Use rs-review only for a review, and rs-promo or rs-tips only when the owner asks for one.');
   }
   lines.push('Allowed templates: ' + allowed.join(', ') + '.');
   lines.push('', 'Decide the post kind and template, assign every photo, and write the post.');

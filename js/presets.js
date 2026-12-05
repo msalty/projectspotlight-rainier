@@ -12,7 +12,7 @@ export const SIZES = {
   landscape: { label: 'Landscape', hint: '1.91:1 · FB/Google', w: 1200, h: 628 },
 };
 
-export const HEADLINE_TAGS = ['Hazard Spotlight', 'Project Spotlight', 'Customer Review', 'Before & After', 'Just Completed'];
+export const HEADLINE_TAGS = ['Hazard Spotlight', 'Project Spotlight', 'Found & Fixed', 'Service Spotlight', 'Safety Tips', 'Customer Review', 'Before & After', 'Just Completed'];
 
 // Size choices for the logo on the graphics.
 export const ELEMENT_SIZES = {
@@ -97,11 +97,12 @@ export function newProject(overrides = {}) {
     subtitle: '',        // second headline line, printed in the accent color
     kicker: '',          // small spaced line under the header title (e.g. "See it. Know it. Stay safe.")
     signoff: '',         // short script line (e.g. "Looking forward to the trim out!")
-    kind: '',            // what the AI decided the photos show: hazard, before_after, project, in_progress, review
+    kind: '',            // what the AI decided the photos show: hazard, before_after, fixed, project, in_progress, promo, tips, review
     marks: {},           // photo slot -> { label, caption } — hazard tags and captions under photos
     risks: [],           // hazard posts: bullet list of risks
     solutions: [],       // hazard posts: bullet list of fixes
-    callout: '',         // hazard posts: call-to-action box
+    callout: '',         // hazard, promo and tips posts: call-to-action box
+    points: [],          // promo benefits or numbered safety tips
     template: 'rs-split',
     size: 'square',
     photos: { before: null, after: null },

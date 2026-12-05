@@ -475,9 +475,17 @@ function rsBar(T, x, y, w, h, text, color) {
   textAt(ctx, text.toUpperCase(), x + sk + h * 0.25, y + h * 0.53, size, RS_HEAD, '#ffffff');
 }
 
-// Round bullet marker: red "!" or green check.
-function marker(T, cx, cy, r, kind) {
+// Round bullet marker: red "!", green check, yellow check ("yes") or a yellow number ("num").
+function marker(T, cx, cy, r, kind, n) {
   const { ctx } = T;
+  if (kind === 'num' || kind === 'yes') {
+    ctx.fillStyle = T.col.acc;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    if (kind === 'num') { textAt(ctx, String(n), cx - r * 0.04, cy + r * 0.06, r * 1.25, RS_HEAD, RS_INK, 'center'); return; }
+    ctx.strokeStyle = RS_INK; ctx.lineWidth = r * 0.3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.42, cy + r * 0.02); ctx.lineTo(cx - r * 0.1, cy + r * 0.34); ctx.lineTo(cx + r * 0.45, cy - r * 0.32); ctx.stroke();
+    return;
+  }
   ctx.fillStyle = kind === 'check' ? RS_GREEN : RS_RED;
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#ffffff'; ctx.fillStyle = '#ffffff'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -504,7 +512,7 @@ function rsBullets(T, items, box, o = {}) {
   let size = o.max, lh, gap, indent, layout;
   for (;;) {
     setFont(ctx, size, font);
-    lh = size * 1.2; gap = size * 0.5; indent = size * 1.8;
+    lh = size * 1.2; gap = size * (o.gap || 0.5); indent = size * 1.8;
     layout = items.map((t) => wrap(ctx, t, box.w - indent).lines.slice(0, o.maxLines || 3));
     const total = layout.reduce((s, l) => s + l.length * lh, 0) + gap * (items.length - 1);
     if (total <= box.h || size <= o.min) break;
@@ -513,9 +521,11 @@ function rsBullets(T, items, box, o = {}) {
   if (o.dry) return size;
   let y = box.y;
   ctx.textBaseline = 'middle';
-  for (const lines of layout) {
+  const r = o.kind === 'num' ? size * 0.72 : size * 0.62;
+  for (const [n, lines] of layout.entries()) {
     if (y + lh > box.y + box.h + 1) break;
-    marker(T, box.x + size * 0.62, y + lh / 2, size * 0.62, o.kind);
+    marker(T, box.x + size * 0.62, y + lh / 2, r, o.kind, n + 1);
+    ctx.textBaseline = 'middle';
     setFont(ctx, size, font);
     ctx.fillStyle = o.color || '#ffffff';
     lines.forEach((l, i) => { if (y + (i + 1) * lh <= box.y + box.h + 1) ctx.fillText(ellipsize(ctx, l, box.w - indent), box.x + indent, y + i * lh + lh / 2); });
@@ -826,6 +836,176 @@ function rsReview(T) {
   }
 }
 
+// Title (white, up to two lines) and subtitle (accent) at the top of a text column; returns the bottom.
+function rsTitle(T, box, o) {
+  const { ctx, u } = T;
+  const t = fitText(ctx, (T.p.title || o.fallback).toUpperCase(), { x: box.x, y: box.y, w: box.w, h: Math.min(box.h * 0.5, o.max * 2 * RS_HEAD.line) },
+    { font: RS_HEAD, max: o.max, min: 26 * u, color: '#ffffff', maxLines: 2 });
+  if (!T.p.subtitle) return t.bottom;
+  const s = fitText(ctx, T.p.subtitle.toUpperCase(), { x: box.x, y: t.bottom + 2 * u, w: box.w, h: Math.min(box.h * 0.3, t.size * 0.7 * 2 * RS_HEAD.line) },
+    { font: RS_HEAD, max: t.size * 0.7, min: 20 * u, color: T.col.acc2, maxLines: 2 });
+  return s.bottom;
+}
+
+// Slanted yellow call-to-action bar: the call-out on the left, the phone number big on the right.
+function rsCta(T, x, y, w, h, text) {
+  const { ctx, u } = T;
+  const sk = h * 0.22;
+  ctx.fillStyle = T.col.acc;
+  ctx.beginPath(); ctx.moveTo(x + sk, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w - sk, y + h); ctx.lineTo(x, y + h); ctx.closePath(); ctx.fill();
+  const phone = T.c.phone || '';
+  const left = x + sk + h * 0.22;
+  let right = x + w - sk - h * 0.22;
+  if (phone) {
+    const ps = fitSize(ctx, [phone], w * 0.52, RS_HEAD, h * 0.6, h * 0.3);
+    setFont(ctx, ps, RS_HEAD);
+    const pw = ctx.measureText(phone).width, is = ps * 0.74;
+    textAt(ctx, phone, right, y + h * 0.53, ps, RS_HEAD, RS_INK, 'right');
+    drawIcon(T, 'phone', RS_INK, right - pw - is - 10 * u, y + (h - is) / 2, is);
+    right -= pw + is + 30 * u;
+    if (text) { ctx.fillStyle = rgba(RS_INK, 0.35); ctx.fillRect(right + 10 * u, y + h * 0.2, 2 * u, h * 0.6); }
+  }
+  if (text && right - left > 60 * u) {
+    fitText(ctx, String(text).toUpperCase(), { x: left, y: y + h * 0.08, w: right - left, h: h * 0.84 },
+      { font: RS_HEAD, max: h * 0.38, min: h * 0.2, color: RS_INK, align: phone ? 'left' : 'center', valign: 'center', maxLines: 2 });
+  }
+}
+
+// Service promo: a service to sell, with its benefits and a call-to-action bar with the phone number.
+function rsPromo(T) {
+  const { W, u, ctx } = T;
+  const p = T.p;
+  const { top, bottom } = rsFrame(T, { title: p.headline || 'Service Spotlight', kicker: p.kicker, corner: cornerTag(T) });
+  const main = p.photos.after || !p.photos.before ? 'after' : 'before';
+  const points = listOf(p.points);
+  const callout = p.callout || 'Call us today';
+  const column = (box, o) => {
+    const ty = rsTitle(T, box, { max: o.titleMax, fallback: 'Your service' });
+    const y = ty + 22 * u, h = box.y + box.h - y;
+    if (points.length) rsBullets(T, points, { x: box.x, y, w: box.w, h }, { max: o.pointMax, min: 13 * u, kind: 'yes', gap: 0.6 });
+    else if (p.description) fitText(ctx, p.description, { x: box.x, y, w: box.w, h }, { font: BODY, max: o.pointMax, min: 16 * u, color: rgba('#ffffff', 0.92), maxLines: 6 });
+  };
+  if (T.wide) {
+    const pw = W * 0.48, pad = 26 * u, x = pw + pad, w = W - x - pad;
+    photo(T, main, { x: 0, y: top, w: pw, h: bottom - top });
+    ctx.fillStyle = T.col.acc; ctx.fillRect(pw, top, 5 * u, bottom - top);
+    const ctaH = 60 * u, ctaY = bottom - ctaH - 14 * u;
+    column({ x, y: top + 16 * u, w, h: ctaY - top - 30 * u }, { titleMax: 52 * u, pointMax: 22 * u });
+    rsCta(T, x - 8 * u, ctaY, w + 8 * u, ctaH, callout);
+    return;
+  }
+  const pad = 36 * u;
+  const ctaH = (T.tall ? 116 : 92) * u, ctaY = bottom - ctaH - (T.tall ? 30 : 22) * u;
+  if (T.tall) {
+    const ph = (bottom - top) * 0.4;
+    photo(T, main, { x: 0, y: top, w: W, h: ph });
+    ctx.fillStyle = T.col.acc; ctx.fillRect(0, top + ph, W, 5 * u);
+    column({ x: pad, y: top + ph + 36 * u, w: W - pad * 2, h: ctaY - top - ph - 64 * u }, { titleMax: 104 * u, pointMax: 50 * u });
+  } else {
+    // Text on the left, the photo filling the right, like Rainier's flyers.
+    const pw = W * 0.46, px = W - pw, ph = ctaY - 22 * u - top;
+    photo(T, main, { x: px, y: top, w: pw, h: ph });
+    ctx.fillStyle = T.col.acc; ctx.fillRect(px - 5 * u, top, 5 * u, ph);
+    column({ x: pad, y: top + 28 * u, w: px - pad * 2, h: ph - 36 * u }, { titleMax: (T.portrait ? 84 : 72) * u, pointMax: (T.portrait ? 38 : 34) * u });
+  }
+  rsCta(T, pad, ctaY, W - pad * 2, ctaH, callout);
+}
+
+// Found & Fixed: the problem (red tag) and the repair (green tag), with what was found and what was fixed.
+function rsFixed(T) {
+  const { W, u, ctx } = T;
+  const p = T.p;
+  const { top, bottom } = rsFrame(T, { title: p.headline || 'Found & Fixed', kicker: p.kicker || 'Found it. Fixed it. Safe again.', icon: 'shield-check' });
+  const has = ['before', 'after'].filter((k) => p.photos[k]);
+  const keys = has.length === 1 ? has : ['before', 'after'];
+  const found = listOf(p.risks), fixed = listOf(p.solutions);
+  const photos = (r) => {
+    const gap = 8 * u, n = keys.length, cw = (r.w - gap * (n - 1)) / n;
+    keys.forEach((k, i) => {
+      const x = r.x + i * (cw + gap);
+      rsPhoto(T, k, { x, y: r.y, w: cw, h: r.h });
+      const tagH = Math.min((T.wide ? 36 : 52) * u, cw * 0.12);
+      const isFix = k === 'after';
+      rsTag(T, x + 12 * u, r.y + 12 * u, tagH, markFor(T, k).label || (isFix ? 'Fixed' : 'Found'), { bg: isFix ? RS_GREEN : RS_RED, maxW: cw - 24 * u });
+    });
+  };
+  const titleRow = (x, y, w, size) => {
+    const title = (p.title || 'Your project title').toUpperCase(), sub = (p.subtitle || '').toUpperCase();
+    const s = fitSize(ctx, [title + (sub ? '  ' + sub : '')], w, RS_HEAD, size, 22 * u);
+    textAt(ctx, title, x, y + s * 0.5, s, RS_HEAD, '#ffffff', 'left', w);
+    if (sub) { setFont(ctx, s, RS_HEAD); const tw = ctx.measureText(title + '  ').width; textAt(ctx, sub, x + tw, y + s * 0.5, s, RS_HEAD, T.col.acc2, 'left', w - tw); }
+    return s;
+  };
+  if (T.wide) {
+    const pw = W * 0.56, pad = 24 * u, x = pw + pad, w = W - x - pad;
+    photos({ x: 0, y: top, w: pw, h: bottom - top });
+    let y = top + 16 * u;
+    y += titleRow(x, y, w, 40 * u) + 16 * u;
+    const barH = 32 * u, half = (bottom - y - barH * 2 - 40 * u) / 2;
+    rsBar(T, x, y, w * 0.85, barH, 'What we found', RS_RED); y += barH + 10 * u;
+    y += rsBullets(T, found, { x, y, w, h: half }, { max: 20 * u, min: 10 * u }) + 16 * u;
+    rsBar(T, x, y, w * 0.85, barH, 'What we fixed', RS_GREEN); y += barH + 10 * u;
+    rsBullets(T, fixed, { x, y, w, h: bottom - 12 * u - y }, { max: 20 * u, min: 10 * u, kind: 'check' });
+    return;
+  }
+  const pad = 26 * u, body = bottom - top;
+  const ph = body * (T.tall ? 0.46 : 0.45);
+  photos({ x: 0, y: top, w: W, h: ph });
+  ctx.fillStyle = T.col.acc; ctx.fillRect(0, top + ph, W, 4 * u);
+  let y0 = top + ph + 22 * u;
+  y0 += titleRow(pad, y0, W - pad * 2, (T.tall ? 76 : 56) * u) + 18 * u;
+  const y1 = bottom - 22 * u;
+  const barH = (T.tall ? 60 : 50) * u;
+  const colW = (W - pad * 3) / 2, by = y0 + barH + 16 * u;
+  const fBox = { x: pad, y: by, w: colW, h: y1 - by }, xBox = { x: pad * 2 + colW, y: by, w: colW, h: y1 - by };
+  const max = (T.tall ? 46 : T.portrait ? 36 : 32) * u;
+  // Both lists share one text size so the columns read as a pair.
+  const size = Math.min(max, found.length ? rsBullets(T, found, fBox, { max, min: 12 * u, dry: true }) : max,
+    fixed.length ? rsBullets(T, fixed, xBox, { max, min: 12 * u, dry: true }) : max);
+  rsBar(T, pad, y0, colW * 0.92, barH, 'What we found', RS_RED);
+  rsBullets(T, found, fBox, { max: size, min: 12 * u });
+  ctx.fillStyle = rgba('#ffffff', 0.5); ctx.fillRect(pad * 1.5 + colW - 1 * u, y0, 2 * u, y1 - y0);
+  rsBar(T, xBox.x, y0, colW * 0.92, barH, 'What we fixed', RS_GREEN);
+  rsBullets(T, fixed, xBox, { max: size, min: 12 * u, kind: 'check' });
+}
+
+// Safety tips: numbered tips on a topic, an optional photo and a call-out. Needs no job photos.
+const DEMO_TIPS = ['Never overload outlets or power strips', 'Test your GFCI outlets once a month', 'Breakers that keep tripping are a warning sign'];
+function rsTips(T) {
+  const { W, u, ctx } = T;
+  const p = T.p;
+  const { top, bottom } = rsFrame(T, { title: p.headline || 'Safety Tips', kicker: p.kicker || 'Stay safe. Stay powered.', icon: 'zap' });
+  const key = p.photos.after ? 'after' : p.photos.before ? 'before' : null;
+  const tips = listOf(p.points).length ? listOf(p.points) : DEMO_TIPS;
+  const callout = p.callout || 'Questions? Give us a call.';
+  if (!key) T.slots.push({ key: 'after', x: 0, y: top, w: W, h: bottom - top, ow: 0, oh: 0 }); // tap the empty layout to add a photo
+  const column = (box, o) => {
+    const cH = o.cH;
+    const ty = rsTitle(T, box, { max: o.titleMax, fallback: 'Your topic' });
+    const y = ty + 24 * u;
+    rsBullets(T, tips, { x: box.x, y, w: box.w, h: box.y + box.h - cH - 22 * u - y }, { max: o.tipMax, min: 13 * u, kind: 'num', gap: o.gap || 0.7, maxLines: 3 });
+    rsCallout(T, box.x, box.y + box.h - cH, box.w, cH, callout, T.col.acc, RS_INK);
+  };
+  if (T.wide) {
+    const pad = 26 * u;
+    let x = pad;
+    if (key) { const pw = W * 0.4; photo(T, key, { x: 0, y: top, w: pw, h: bottom - top }); ctx.fillStyle = T.col.acc; ctx.fillRect(pw, top, 5 * u, bottom - top); x = pw + pad; }
+    column({ x, y: top + 16 * u, w: W - x - pad, h: bottom - top - 30 * u }, { titleMax: (key ? 50 : 60) * u, tipMax: (key ? 26 : 32) * u, cH: 52 * u });
+    return;
+  }
+  const pad = 40 * u;
+  let y = top;
+  if (key) {
+    const ph = (bottom - top) * (T.tall ? 0.34 : T.portrait ? 0.3 : 0.24);
+    photo(T, key, { x: 0, y: top, w: W, h: ph });
+    ctx.fillStyle = T.col.acc; ctx.fillRect(0, top + ph, W, 5 * u);
+    y = top + ph;
+  }
+  column({ x: pad, y: y + 32 * u, w: W - pad * 2, h: bottom - y - 58 * u },
+    { titleMax: (key ? (T.tall ? 110 : 76) : (T.tall ? 130 : 100)) * u, tipMax: (key ? (T.tall ? 52 : T.portrait ? 40 : 36) : (T.tall ? 64 : 52)) * u,
+      cH: (T.tall ? 110 : T.portrait || !key ? 84 : 72) * u, gap: key && !T.tall ? 0.5 : 0.7 });
+}
+
 // Layouts from the original generic app, mapped to the closest Rainier layout for old saved posts.
 const RETIRED = { split: 'rs-split', diagonal: 'rs-split', review: 'rs-review', spotlight: 'rs-project', showcase: 'rs-project', offer: 'rs-project', carousel: 'rs-project' };
 export const currentTemplate = (id) => RETIRED[id] || id;
@@ -836,6 +1016,9 @@ export const TEMPLATES = [
   { id: 'rs-project', photos: [1, 2], label: 'Project Spotlight', draw: rsProject, slotNames: { before: 'Inset photo', after: 'Main photo' } },
   { id: 'rs-split', photos: [2, 2], label: 'Before & After', draw: rsSplit },
   { id: 'rs-review', photos: [0, 1], label: 'Customer Review', draw: rsReview, slotNames: { before: 'Extra photo', after: 'Background photo' } },
+  { id: 'rs-fixed', photos: [1, 2], label: 'Found & Fixed', draw: rsFixed, slotNames: { before: 'Found photo', after: 'Fixed photo' } },
+  { id: 'rs-promo', photos: [1, 1], label: 'Service Promo', draw: rsPromo, slotNames: { before: 'Extra photo', after: 'Main photo' } },
+  { id: 'rs-tips', photos: [0, 1], label: 'Safety Tips', draw: rsTips, slotNames: { before: 'Extra photo', after: 'Photo' } },
 ];
 export const templateById = (id) => TEMPLATES.find((t) => t.id === currentTemplate(id)) || TEMPLATES.find((t) => t.id === 'rs-project');
 // `photos: [min, max]` is how many photos a layout needs and how many it can show.
@@ -855,7 +1038,7 @@ async function prepare(project, client) {
   const contrast = Math.abs(luminance(col.acc) - luminance(col.pri));
   col.acc2 = contrast > 0.2 ? col.acc : col.onPri;
   col.sub = rgba(col.onPri, 0.8);
-  const colors = new Set([col.onPri, col.onAcc, col.acc2, '#ffffff', col.acc]);
+  const colors = new Set([col.onPri, col.onAcc, col.acc2, '#ffffff', col.acc, RS_INK]);
   const extras = project.extras || [];
   const [before, after, logoImg, icons, extraImgs] = await Promise.all([
     imageFor(project.photos.before), imageFor(project.photos.after), imageFor(client.logo),
