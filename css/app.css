@@ -195,21 +195,30 @@ input[type=range] { flex: 1; accent-color: var(--brand); height: 32px; }
 .card.fields { padding: 16px 16px 2px; margin-bottom: 8px; }
 
 /* ---------------------------------------------------------------- home */
+/* Welcome card in Rainier Blue & Yellow, styled like the post graphics: blue band, yellow stripe, Bolt R. */
 .welcome {
-  position: relative; overflow: hidden; margin: 4px 0 20px; padding: 24px 20px 20px; border-radius: 24px; color: #fff;
-  background: radial-gradient(120% 90% at 100% 0%, #28415f 0%, transparent 60%), linear-gradient(160deg, #0f1b2d, #152a45);
-  box-shadow: var(--shadow);
+  --rs-blue: #0b3d91; --rs-yellow: #ffcc00;
+  position: relative; overflow: hidden; margin: 4px 0 20px; padding: 24px 20px 24px; border-radius: 24px; color: #fff;
+  background: radial-gradient(110% 80% at 100% 0%, #1a5fc4 0%, transparent 60%), linear-gradient(165deg, var(--rs-blue), #072b6b);
+  box-shadow: 0 12px 30px rgba(11, 61, 145, .35);
 }
-.welcome::after { content: ''; position: absolute; right: -60px; top: -60px; width: 180px; height: 180px; background: var(--brand); opacity: .14; transform: rotate(20deg); border-radius: 40px; }
+.welcome::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--rs-yellow); }
+.welcome::after {
+  content: ''; position: absolute; right: -30px; top: -22px; width: 165px; height: 165px; opacity: .11; pointer-events: none;
+  background: url(../icons/logos/rainier-mark.png) center / contain no-repeat; transform: rotate(-8deg);
+}
+.welcome > * { position: relative; z-index: 1; }
+.welcome .eyebrow { color: var(--rs-yellow); }
 .welcome h2 { font-size: 28px; font-weight: 800; letter-spacing: -.02em; max-width: 520px; }
+.welcome h2 span { color: var(--rs-yellow); }
 .steps { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 14px; }
 .steps li { display: flex; gap: 12px; align-items: flex-start; }
-.steps li > span { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; font-weight: 800; }
+.steps li > span { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--rs-yellow, var(--brand)); color: #0b1b3a; display: grid; place-items: center; font-weight: 800; }
 .steps b { display: block; }
-.steps small { color: #b8c6d8; font-size: 14px; }
+.steps small { color: rgba(255, 255, 255, .8); font-size: 14px; }
 .welcome-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.welcome .btn.primary { background: var(--brand); color: var(--brand-ink); }
-.welcome .btn.tonal { background: rgba(255, 255, 255, .12); color: #fff; }
+.welcome .btn.primary { background: var(--rs-yellow); color: #0b1b3a; }
+.welcome .btn.tonal { background: rgba(255, 255, 255, .14); color: #fff; }
 
 .project-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .project-card { position: relative; background: var(--surface); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }

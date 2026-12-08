@@ -21,7 +21,7 @@ export async function homeView(root) {
   const welcome = !state.projects.length ? `
     <section class="welcome">
       <p class="eyebrow">Rainier Electric · Spotlight</p>
-      <h2>Snap it. AI builds the post.</h2>
+      <h2>Snap it. <span>AI builds the post.</span></h2>
       <ol class="steps">
         <li><span>1</span><div><b>Snap the job</b><small>A hazard you found, a before &amp; after, a finished job, or a screenshot of a review.</small></div></li>
         <li><span>2</span><div><b>AI decides everything</b><small>What the photos show, the layout, the headline, hazard tags, risks and fixes, and the caption.</small></div></li>
