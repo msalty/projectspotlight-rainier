@@ -3,8 +3,8 @@
 import { $, $$, esc, chrome, toast, pickFile, debounce } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, loadAll, saveClient, rainierClient, brand } from '../store.js';
-import { render, currentTemplate } from '../render.js';
-import { THEMES, ELEMENT_SIZES, themeFor, newProject, RAINIER_BRAND, RAINIER_PILLARS, RAINIER_LOGOS } from '../presets.js';
+import { render, currentTemplate, TEMPLATES } from '../render.js';
+import { THEMES, ELEMENT_SIZES, themeFor, newProject, RAINIER_BRAND, RAINIER_PILLARS, RAINIER_LOGOS, HEADLINE_TAGS } from '../presets.js';
 import { prepareImage, imageFor } from '../images.js';
 import { db } from '../db.js';
 import { mountSyncButton } from './syncbutton.js';
@@ -13,6 +13,13 @@ import { mountSyncButton } from './syncbutton.js';
 const DEMO = {
   title: '200 Amp Panel Upgrade', category: 'Panel Upgrade', location: 'Lancaster, PA',
   description: 'Swapped an old fuse box for a new 200A breaker panel with whole-home surge protection.',
+};
+
+// Sample words for layouts the preview post has no text for, so every layout previews filled in (never saved).
+const SAMPLE = {
+  risks: ['Shock and fire hazard', 'Overheated wiring'], solutions: ['Replaced with a new breaker', 'Tested every circuit'],
+  points: ['Never overload outlets or power strips', 'Test GFCI outlets once a month', 'Call a pro if a breaker keeps tripping'],
+  review: { text: 'Showed up on time, explained everything and left the place spotless. Highly recommend!', name: 'Sarah M.', stars: 5, source: 'Google' },
 };
 
 const sizeSeg = (name, value) => `<div class="mini-seg size-pick" data-size-for="${name}">
@@ -33,14 +40,17 @@ export async function brandView(root) {
   previewProject.template = currentTemplate(previewProject.template);
   previewProject.logoSize = '';
   previewProject.show = { logo: true, contact: true };
+  for (const k of ['risks', 'solutions', 'points']) if (!(previewProject[k] || []).length) previewProject[k] = SAMPLE[k];
+  if (!previewProject.review?.text) previewProject.review = SAMPLE.review;
+  if (HEADLINE_TAGS.includes(previewProject.headline)) previewProject.headline = ''; // each layout shows its own title
 
   const field = (key, label, attrs = '') => `<label class="field"><span>${label}</span><input data-k="${key}" value="${esc(c[key])}" ${attrs}></label>`;
   root.innerHTML = `
   <div class="editor client-editor">
     <section class="stage">
       <div class="canvas-box" id="canvasBox"><canvas id="canvas" aria-label="Brand preview"></canvas></div>
-      <div class="mini-seg center" id="previewTpl">
-        ${[['rs-split', 'Before & After'], ['rs-hazard', 'Hazard'], ['rs-project', 'Spotlight']].map(([k, l]) => `<button data-pt="${k}" class="${previewProject.template === k ? 'on' : ''}">${l}</button>`).join('')}
+      <div class="chip-row tight preview-tpl" id="previewTpl" aria-label="Preview the brand on a layout">
+        ${TEMPLATES.map((t) => `<button class="chip sm ${previewProject.template === t.id ? 'on' : ''}" data-pt="${t.id}">${esc(t.label)}</button>`).join('')}
       </div>
     </section>
     <div class="editor-panel">

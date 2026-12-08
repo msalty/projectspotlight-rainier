@@ -4,7 +4,7 @@
 // app's directory and we only ever read from, or delete, our own caches.
 const SCOPE = new URL('./', self.location);
 const CACHE_NS = 'project-spotlight:' + SCOPE.pathname + '|'; // trailing "|" stops "/" matching "/app/"
-const CACHE = CACHE_NS + 'v19';
+const CACHE = CACHE_NS + 'v20';
 const LEGACY = /^project-spotlight-v\d+$/; // un-namespaced names used up to v11
 const ours = (k) => k !== CACHE && (k.startsWith(CACHE_NS) || LEGACY.test(k));
 const match = (req, opts) => caches.open(CACHE).then((c) => c.match(req, opts));
