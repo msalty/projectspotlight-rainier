@@ -547,6 +547,10 @@ function rsBullets(T, items, box, o = {}) {
 }
 
 // Tag on a photo: red box with a white X badge ("OPEN SPLICE") or a plain label ("REAL PHOTO").
+// Photo tags that describe the repair rather than the problem: "Fixed", "After", "New panel", "Repaired"…
+const FIX_WORDS = /\b(fixed|after|repaired|corrected|resolved|safe|done|new|installed|replaced|upgraded|solution|solved|enclosed|covered|cleaned|secured|grounded|up to code)\b/i;
+const isFixLabel = (label) => !!label && FIX_WORDS.test(label) && !/\b(not|no|un\w*)\b/i.test(label);
+
 function rsTag(T, x, y, h, text, o = {}) {
   const { ctx } = T;
   const str = String(text).toUpperCase();
@@ -563,7 +567,7 @@ function rsTag(T, x, y, h, text, o = {}) {
   if (mark) {
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(x + mark / 2, y + h / 2, mark / 2, 0, Math.PI * 2); ctx.fill();
-    marker(T, x + mark / 2, y + h / 2, mark * 0.4, 'x');
+    marker(T, x + mark / 2, y + h / 2, mark * 0.4, o.markKind || 'x');
   }
   textAt(ctx, str, bx + padX + (mark ? mark * 0.3 : 0), y + h * 0.54, size, RS_HEAD, '#ffffff', 'left', avail);
   return bx + w - x;
@@ -642,7 +646,9 @@ function rsPhotoRow(T, keys, r, o = {}) {
     const m = markFor(T, k);
     const tagH = Math.min((T.wide ? 34 : 50) * u, cw * 0.11);
     const label = m.label || o.defaultLabel;
-    if (label) rsTag(T, x + 12 * u, r.y + 12 * u, tagH, label, { mark: o.mark, maxW: cw - 24 * u });
+    // A tag that names the repair ("Fixed", "New GFCI") is green with a check, not a red warning.
+    const fix = isFixLabel(label);
+    if (label) rsTag(T, x + 12 * u, r.y + 12 * u, tagH, label, { mark: o.mark, markKind: fix ? 'check' : 'x', bg: fix ? RS_GREEN : RS_RED, maxW: cw - 24 * u });
     if (capH) {
       ctx.fillStyle = rgba('#000000', 0.82); ctx.fillRect(x, r.y + r.h - capH, cw, capH);
       if (m.caption) fitText(ctx, m.caption, { x: x + 14 * u, y: r.y + r.h - capH + 8 * u, w: cw - 28 * u, h: capH - 16 * u },
