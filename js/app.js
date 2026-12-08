@@ -56,6 +56,13 @@ window.addEventListener('ps:remote-change', () => {
   const path = (location.hash.slice(1) || '/').split('?')[0];
   if (/^\/?$|^\/brand$|^\/settings$/.test(path)) route();
 });
+// Turn off the browser's pinch-zoom. iOS Safari ignores user-scalable=no, so its gesture events are cancelled
+// too; two-finger gestures on the photo preview and the full-screen view are handled by the app itself.
+for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 1 && !e.target.closest('canvas, .fullview-stage')) e.preventDefault();
+}, { passive: false });
+
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast('Error: ' + (e.reason?.message || e.reason)); });
 
 (async () => {
