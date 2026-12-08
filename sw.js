@@ -4,7 +4,7 @@
 // app's directory and we only ever read from, or delete, our own caches.
 const SCOPE = new URL('./', self.location);
 const CACHE_NS = 'project-spotlight:' + SCOPE.pathname + '|'; // trailing "|" stops "/" matching "/app/"
-const CACHE = CACHE_NS + 'v22';
+const CACHE = CACHE_NS + 'v23';
 const LEGACY = /^project-spotlight-v\d+$/; // un-namespaced names used up to v11
 const ours = (k) => k !== CACHE && (k.startsWith(CACHE_NS) || LEGACY.test(k));
 const match = (req, opts) => caches.open(CACHE).then((c) => c.match(req, opts));
@@ -29,6 +29,19 @@ self.addEventListener('activate', (e) => {
     self.clients.claim(),
     caches.keys().then((keys) => Promise.all(keys.filter(ours).map((k) => caches.delete(k)))),
   ]));
+});
+
+// "Update now" in Settings: re-download the whole app shell, bypassing every cache, and drop other
+// cached files (logos, extra icons) so they are fetched fresh the next time they're used.
+self.addEventListener('message', (e) => {
+  if (e.data?.type !== 'refresh') return;
+  const reply = (msg) => e.ports[0]?.postMessage(msg);
+  e.waitUntil(caches.open(CACHE).then(async (c) => {
+    await c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })));
+    const keep = new Set(SHELL.map((u) => new URL(u, SCOPE).href));
+    for (const req of await c.keys()) if (!keep.has(req.url.split('?')[0])) await c.delete(req);
+    reply({ ok: true, cache: CACHE });
+  }).catch((err) => reply({ ok: false, error: String(err && err.message || err) })));
 });
 
 self.addEventListener('fetch', (e) => {

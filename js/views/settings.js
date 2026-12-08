@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { db } from '../db.js';
 import { state, loadAll } from '../store.js';
 import { blobToDataURL, dataURLToBlob } from '../images.js';
-import { VERSION, installPrompt } from '../pwa.js';
+import { VERSION, installPrompt, updateApp } from '../pwa.js';
 import { getConfig, isConnected, connect, disconnect, syncNow, syncEvents, syncStatus, scheduleSync, serverCall } from '../sync.js';
 import { aiStatus, forgetAiStatus, startChatgptSignIn, finishChatgptSignIn, hasPendingSignIn, scriptSource } from '../ai.js';
 
@@ -83,6 +83,11 @@ export async function settingsView(root) {
         <button class="btn tonal" id="exportBtn">${icon('download')}Export backup</button>
         <button class="btn tonal" id="importBtn">${icon('upload')}Restore backup</button>
       </div>
+    </section>
+
+    <section class="card setting">
+      <div class="setting-head">${icon('refresh-cw')}<div><h3>App updates</h3><p class="muted">Rainier Spotlight v${VERSION}. New versions install by themselves when you open the app online. If the app has been open a while, tap to get the newest version right now.</p></div></div>
+      <button class="btn tonal" id="updateBtn">${icon('refresh-cw')}Update now</button>
     </section>
 
     <p class="muted small center pad">Rainier Spotlight v${VERSION}</p>`;
@@ -300,6 +305,13 @@ export async function settingsView(root) {
     await p.userChoice;
     settingsView(root);
   });
+
+  $('#updateBtn', root).onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.classList.add('spin');
+    try { await updateApp(); } catch (err) { toast(err.message); btn.disabled = false; btn.classList.remove('spin'); }
+  };
 
   $('#exportBtn', root).onclick = async () => {
     toast('Preparing backup…');

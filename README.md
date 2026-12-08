@@ -69,6 +69,9 @@ title, the *Quality Work Brighter Tomorrows* corner tag, the four footer promise
 - **Location from photos or GPS** — GPS data in an uploaded photo, or the phone's current position,
   fills in "Town, ST" automatically (never a street address; coordinates are rounded to ~1 km).
 - **Backup / restore** of everything to a single JSON file (Settings).
+- **App updates** — new versions install by themselves when the app opens online; if one arrives while
+  the app is open it offers *Reload*, and **Settings → App updates → Update now** fetches the newest
+  version on demand (handy for an installed app that has been open in the background for days).
 
 ## Run locally
 
