@@ -106,3 +106,119 @@ export function busy(text) {
     close: () => { el.classList.remove('open'); setTimeout(() => el.remove(), 200); },
   };
 }
+
+// Full-screen view of a finished design, for checking it on a phone. Pinch or double-tap to zoom,
+// drag to look around when zoomed; close with ✕, Escape, or the phone's Back button.
+export async function fullView(canvas, label = '') {
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92));
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const el = document.createElement('div');
+  el.className = 'fullview';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'Full-screen preview');
+  el.innerHTML = `
+    <div class="fullview-bar"><span>${esc(label)}</span><button class="icon-btn" aria-label="Close full screen">${icon('x')}</button></div>
+    <div class="fullview-stage"><img alt="Full-screen preview of the design" src="${url}" draggable="false"></div>
+    <p class="fullview-hint">Pinch or double-tap to zoom</p>`;
+  const img = el.querySelector('img');
+  const stage = el.querySelector('.fullview-stage');
+  document.body.append(el);
+  document.body.classList.add('fullview-open');
+  requestAnimationFrame(() => el.classList.add('open'));
+
+  // Zoom and pan as a transform on the fitted image; the image always covers what it covered at 1x.
+  let scale = 1, tx = 0, ty = 0;
+  const clampPan = () => {
+    const w = img.clientWidth, h = img.clientHeight, sw = stage.clientWidth, sh = stage.clientHeight;
+    const mx = Math.max(0, (w * scale - sw) / 2), my = Math.max(0, (h * scale - sh) / 2);
+    tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty));
+  };
+  const apply = (animate) => {
+    if (scale <= 1.01) { scale = 1; tx = 0; ty = 0; }
+    clampPan();
+    img.style.transition = animate ? 'transform .2s ease' : 'none';
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    el.classList.toggle('zoomed', scale > 1);
+  };
+  // Zooms to `next` keeping the point (px, py) — relative to the stage center — under the finger.
+  const zoomAt = (next, px, py, animate) => {
+    next = Math.min(5, Math.max(1, next));
+    const k = next / scale;
+    tx = px - (px - tx) * k; ty = py - (py - ty) * k;
+    scale = next;
+    apply(animate);
+  };
+  const center = (x, y) => { const r = stage.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
+
+  const pts = new Map();
+  let pinch = null, lastTap = 0, moved = false;
+  stage.addEventListener('pointerdown', (e) => {
+    try { stage.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    moved = false;
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: scale };
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    const prev = pts.get(e.pointerId);
+    if (!prev) return;
+    const cur = { x: e.clientX, y: e.clientY };
+    pts.set(e.pointerId, cur);
+    if (pts.size === 2 && pinch) {
+      const [a, b] = [...pts.values()];
+      const [px, py] = center((a.x + b.x) / 2, (a.y + b.y) / 2);
+      zoomAt(pinch.s * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d), px, py, false);
+      moved = true;
+    } else if (pts.size === 1 && scale > 1) {
+      tx += cur.x - prev.x; ty += cur.y - prev.y;
+      apply(false);
+      if (Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y) > 2) moved = true;
+    }
+  });
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (pts.size || moved || e.type === 'pointercancel') return;
+    const now = Date.now();
+    if (now - lastTap < 300) {
+      const [px, py] = center(e.clientX, e.clientY);
+      if (scale > 1) { scale = 1; apply(true); } else zoomAt(2.5, px, py, true);
+      lastTap = 0;
+    } else lastTap = now;
+  };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const [px, py] = center(e.clientX, e.clientY);
+    zoomAt(scale * Math.exp(-e.deltaY / 300), px, py, false);
+  }, { passive: false });
+  const onResize = () => apply(false);
+  addEventListener('resize', onResize);
+
+  // The phone's Back button closes the view instead of leaving the screen.
+  history.pushState({ fullview: true }, '');
+  let closed = false;
+  const close = (fromBack) => {
+    if (closed) return;
+    closed = true;
+    removeEventListener('popstate', onPop);
+    removeEventListener('resize', onResize);
+    document.removeEventListener('keydown', onKey);
+    document.body.classList.remove('fullview-open');
+    el.classList.remove('open');
+    setTimeout(() => { el.remove(); URL.revokeObjectURL(url); }, 200);
+    if (!fromBack) history.back();
+  };
+  const onPop = () => close(true);
+  const onKey = (e) => { if (e.key === 'Escape') close(false); };
+  addEventListener('popstate', onPop);
+  document.addEventListener('keydown', onKey);
+  el.querySelector('.fullview-bar button').onclick = () => close(false);
+  el.querySelector('.fullview-bar button').focus({ preventScroll: true });
+}

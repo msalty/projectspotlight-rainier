@@ -1,6 +1,6 @@
 // Brand: Rainier Electric's details used on every graphic: contact info, logo, colors, the footer
 // promises and slogan, and hashtags. Stored as a "clients" record for sync.
-import { $, $$, esc, chrome, toast, pickFile, debounce } from '../ui.js';
+import { $, $$, esc, chrome, toast, pickFile, debounce, fullView } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, loadAll, saveClient, rainierClient, brand } from '../store.js';
 import { render, currentTemplate, TEMPLATES } from '../render.js';
@@ -48,7 +48,8 @@ export async function brandView(root) {
   root.innerHTML = `
   <div class="editor client-editor">
     <section class="stage">
-      <div class="canvas-box" id="canvasBox"><canvas id="canvas" aria-label="Brand preview"></canvas></div>
+      <div class="canvas-box" id="canvasBox"><canvas id="canvas" aria-label="Brand preview"></canvas>
+        <button class="icon-btn full-btn" id="fullBtn" aria-label="View full screen" title="View full screen">${icon('maximize-2')}</button></div>
       <div class="chip-row tight preview-tpl" id="previewTpl" aria-label="Preview the brand on a layout">
         ${TEMPLATES.map((t) => `<button class="chip sm ${previewProject.template === t.id ? 'on' : ''}" data-pt="${t.id}">${esc(t.label)}</button>`).join('')}
       </div>
@@ -161,6 +162,7 @@ export async function brandView(root) {
     changed();
   }));
 
+  $('#fullBtn', root).onclick = () => fullView(canvas, 'Brand preview').catch((e) => toast(e.message));
   $$('[data-pt]', root).forEach((b) => b.onclick = () => {
     previewProject.template = b.dataset.pt;
     $$('[data-pt]', root).forEach((x) => x.classList.toggle('on', x === b));

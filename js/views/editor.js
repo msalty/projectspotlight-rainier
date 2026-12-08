@@ -1,4 +1,4 @@
-import { $, $$, esc, chrome, sheet, confirmSheet, toast, debounce, pickFile, busy } from '../ui.js';
+import { $, $$, esc, chrome, sheet, confirmSheet, toast, debounce, pickFile, busy, fullView } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, loadAll, clientFor, saveProject, deleteProject } from '../store.js';
 import { render, renderBlob, TEMPLATES, templateById, currentTemplate, photoKeys, photoCount, fitsPhotos } from '../render.js';
@@ -50,6 +50,7 @@ export async function editorView(root, id, query = '') {
     <section class="stage" id="stage">
       <div class="canvas-box" id="canvasBox">
         <canvas id="canvas" width="1080" height="1080" aria-label="Design preview"></canvas>
+        <button class="icon-btn full-btn" id="fullBtn" aria-label="View full screen" title="View full screen">${icon('maximize-2')}</button>
       </div>
       <p class="stage-hint">${icon('move')}<span>${touchUI ? 'Drag a photo to reposition · pinch to zoom' : 'Drag a photo to reposition · scroll to zoom'}</span></p>
     </section>
@@ -857,6 +858,10 @@ export async function editorView(root, id, query = '') {
     } catch (err) { toast(err.message); } finally { btn.disabled = false; }
   };
   $('#shareBtn', root).onclick = () => share().catch((e) => toast(e.message));
+  $('#fullBtn', root).onclick = async () => {
+    if (drawing) await new Promise((r) => setTimeout(r, 300));
+    fullView(canvas, `${p.title || 'Preview'} · ${SIZES[p.size]?.label || ''}`).catch((e) => toast(e.message));
+  };
 
   async function allFiles() {
     if (allCache.key === cacheKey()) return { files: allCache.files, cached: true };
