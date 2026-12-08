@@ -1,7 +1,7 @@
 // Service worker registration, app updates and the install prompt (Android/desktop Chrome).
 import { toast } from './ui.js';
 
-export const VERSION = '6.2.1';
+export const VERSION = '6.2.2';
 
 let deferred = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; });

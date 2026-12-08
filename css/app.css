@@ -481,7 +481,8 @@ body:not(.has-tabs) #toast { bottom: calc(var(--safe-b) + 86px); }
 
 @media (min-width: 960px) {
   :root { --preview-h: calc(100dvh - var(--appbar-h) - 150px); }
-  .editor, .editor[data-tab], body.typing .editor { --preview-h: calc(100dvh - var(--appbar-h) - 150px); }
+  /* Side by side there's room for everything, so the phone-only shrinking (empty photo slots, typing) doesn't apply. */
+  .editor, .editor[data-tab], .editor[data-tab].needs-photos, body.typing .editor { --preview-h: calc(100dvh - var(--appbar-h) - 150px); }
   .view { padding-left: 24px; padding-right: 24px; }
   .project-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tabbar {
